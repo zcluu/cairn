@@ -94,9 +94,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /mcp", s.handleMCP)
 
 	// 静态页面
-	mux.HandleFunc("/", s.handleStatic)
+        mux.HandleFunc("/", s.handleStatic)
 
-	return s.auth.Middleware(mux)
+        return withCORS(s.auth.Middleware(mux))
 }
 
 // ---------------------------------------------------------------- 静态资源
