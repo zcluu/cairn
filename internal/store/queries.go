@@ -30,7 +30,7 @@ func (s *Store) Bootstrap() (*model.Bootstrap, error) {
 	if b.Sessions, err = s.Sessions(); err != nil {
 		return nil, err
 	}
-	if b.Events, err = s.Events(20); err != nil {
+	if b.Events, err = s.Events(10); err != nil {
 		return nil, err
 	}
 	if b.Files, err = s.Files(); err != nil {
@@ -346,7 +346,7 @@ func (s *Store) Events(limit int) ([]model.Event, error) {
 		if err := rows.Scan(&e.Text, &e.Cls, &at); err != nil {
 			return nil, err
 		}
-		e.T = relTime(at)
+		e.T = relTimeSec(at)
 		out = append(out, e)
 	}
 	return out, rows.Err()

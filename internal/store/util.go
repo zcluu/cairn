@@ -42,6 +42,24 @@ func relTime(rfc string) string {
 	}
 }
 
+// relTimeSec 同 relTime，但精确到秒，用于进展时间线。
+func relTimeSec(rfc string) string {
+	t, err := time.Parse(time.RFC3339, rfc)
+	if err != nil {
+		return rfc
+	}
+	t = t.In(CST)
+	dy := daysBetween(t, Now())
+	switch {
+	case dy == 0:
+		return "今天 " + t.Format("15:04:05")
+	case dy == 1:
+		return "昨天 " + t.Format("15:04:05")
+	default:
+		return t.Format("01-02 15:04:05")
+	}
+}
+
 func daysBetween(a, b time.Time) int {
 	da := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, CST)
 	db := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, CST)
