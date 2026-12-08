@@ -23,7 +23,7 @@
 /* ---------------------------------------------------------------- 任务行 */
 .task-row{
   display:flex;align-items:flex-start;gap:10px;padding:9px 16px;
-  border-bottom:1px solid var(--line-soft);transition:background .1s;
+  border-bottom:1px solid var(--line-soft);transition:background .1s;cursor:pointer;
 }
 .task-row:last-child{border-bottom:0}
 .task-row:hover{background:var(--bg)}

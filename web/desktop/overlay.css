@@ -36,6 +36,10 @@ html, body {
   cursor: default;
 }
 
+/* 拖拽区：悬停是张开的手，按住拖动时握拳 */
+[data-tauri-drag-region] { cursor: grab; }
+[data-tauri-drag-region]:active { cursor: grabbing; }
+
 .lamp-card {
   /* 四周留够 16px，阴影才有地方画，否则会被窗口边缘切出黑边 */
   margin: 16px;
