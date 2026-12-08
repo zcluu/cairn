@@ -1,0 +1,717 @@
+package api
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"researchd/internal/assets"
+	"researchd/internal/auth"
+	"researchd/internal/digest"
+	"researchd/internal/model"
+	"researchd/internal/notify"
+	"researchd/internal/store"
+)
+
+var reAssetRef = regexp.MustCompile(`\.(css|js)"`)
+
+type Server struct {
+	st       *store.Store
+	auth     *auth.Auth
+	notifier *notify.Notifier
+	hub      *Hub
+	web      fs.FS
+	dataDir  string
+	assetVer string // 每次启动换一个，用来给 css/js 打破缓存
+}
+
+func New(st *store.Store, a *auth.Auth, n *notify.Notifier, web fs.FS, dataDir string) *Server {
+	return &Server{
+		st: st, auth: a, notifier: n, hub: NewHub(), web: web, dataDir: dataDir,
+		assetVer: strconv.FormatInt(time.Now().Unix(), 36),
+	}
+}
+
+// Handler 组装所有路由。静态资源走 embed，接口走 /api。
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// 鉴权
+	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/logout", s.handleLogout)
+
+	// 读
+	mux.HandleFunc("GET /api/bootstrap", s.handleBootstrap)
+	mux.HandleFunc("GET /api/digest", s.handleDigest)
+	mux.HandleFunc("GET /api/digest.md", s.handleDigestMarkdown)
+	mux.HandleFunc("GET /api/activity", s.handleActivity)
+	mux.HandleFunc("GET /api/events/stream", s.handleStream)
+
+	// 写
+	mux.HandleFunc("POST /api/tasks", s.handleCreateTask)
+	mux.HandleFunc("POST /api/tasks/{id}/toggle", s.handleToggleTask)
+	mux.HandleFunc("POST /api/projects", s.handleCreateProject)
+	mux.HandleFunc("POST /api/decks", s.handleCreateDeck)
+	mux.HandleFunc("POST /api/decks/{id}/pages", s.handleAddDeckPage)
+
+	// 编辑器：整份文档读写 + 版本对比 + 骨架
+	mux.HandleFunc("GET /api/decks/{id}/doc", s.handleDeckDoc)
+	mux.HandleFunc("PUT /api/decks/{id}/doc", s.handleSaveDeckDoc)
+	mux.HandleFunc("POST /api/decks/doc", s.handleCreateDeckDoc)
+	mux.HandleFunc("GET /api/deck-skeletons", s.handleSkeletons)
+	mux.HandleFunc("POST /api/files", s.handleUpload)
+	mux.HandleFunc("GET /api/files/{id}", s.handleDownload)
+	mux.HandleFunc("POST /api/agent/hook", s.handleAgentHook)
+	mux.HandleFunc("POST /api/remote", s.handleRemote)
+	mux.HandleFunc("GET /api/remote", s.handleGetRemote)
+	mux.HandleFunc("GET /api/agent/live", s.handleAgentLive)
+	mux.HandleFunc("POST /api/notify/rules/{id}/toggle", s.handleToggleRule)
+	mux.HandleFunc("POST /api/notify/test", s.handleNotifyTest)
+	mux.HandleFunc("POST /api/settings", s.handleSaveSettings)
+	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+
+	// 钩子安装器（公开下载，脚本里没有密钥）
+	mux.HandleFunc("GET /install.sh", s.handleAsset)
+	mux.HandleFunc("GET /install.ps1", s.handleAsset)
+	mux.HandleFunc("GET /uninstall.ps1", s.handleAsset)
+	mux.HandleFunc("GET /uninstall-hooks.sh", s.handleAsset)
+	mux.HandleFunc("GET /rd_hook.py", s.handleAsset)
+	mux.HandleFunc("GET /assets/idle-quotes.txt", s.handleIdleQuotes)
+
+	// MCP：一个 server 管所有工具
+	mux.HandleFunc("POST /mcp", s.handleMCP)
+
+	// 静态页面
+	mux.HandleFunc("/", s.handleStatic)
+
+	return s.auth.Middleware(mux)
+}
+
+// ---------------------------------------------------------------- 静态资源
+
+// 下载安装脚本：纯文本，不缓存，方便改完立刻生效
+func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	data, ok := assets.Get(name)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// 脚本里的服务地址按请求来源填，仓库里不写死任何域名
+	if bytes.Contains(data, []byte(baseMarker)) {
+		data = bytes.ReplaceAll(data, []byte(baseMarker), []byte(requestBase(r)))
+	}
+	switch {
+	case strings.HasSuffix(name, ".ps1"):
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	case strings.HasSuffix(name, ".py"):
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	default:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleIdleQuotes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cache-Control", "no-store")
+	data, err := os.ReadFile(filepath.Join(s.dataDir, "idle-quotes.txt"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			http.NotFound(w, r)
+		} else {
+			http.Error(w, "quotes unavailable", http.StatusInternalServerError)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
+
+// 安装脚本里的占位符，服务时替换成请求实际使用的主机。
+const baseMarker = "__CAIRN_BASE__"
+
+func requestBase(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+		scheme = p
+	}
+	return scheme + "://" + r.Host
+}
+
+func isScriptPath(p string) bool {
+	return strings.HasSuffix(p, ".sh") || strings.HasSuffix(p, ".ps1") || strings.HasSuffix(p, ".py")
+}
+
+var notFoundScript = strings.Join([]string{
+	"没有这个文件: %s",
+	"",
+	"可用的下载:",
+	"  /install-hooks.sh     Linux / macOS 安装",
+	"  /install-hooks.ps1    Windows 安装",
+	"  /uninstall-hooks.sh   Linux / macOS 卸载",
+	"  /uninstall.ps1        Windows 卸载（支持 irm | iex）",
+	"  /rd_hook.py           钩子客户端本体",
+	"",
+}, "\n")
+
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	// 脚本类路径先交给 handleAsset（这样别名不用单独注册路由）；
+	// 它也没有的话说明名字写错了，回 404 加清单，绝不能掉到首页去。
+	if isScriptPath(r.URL.Path) {
+		if _, ok := assets.Get(strings.TrimPrefix(r.URL.Path, "/")); ok {
+			s.handleAsset(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprintf(w, notFoundScript, r.URL.Path)
+		return
+	}
+
+	// 页面一律走无扩展名的干净路由，老链接 301 过来
+	if strings.HasSuffix(r.URL.Path, ".html") {
+		to := strings.TrimSuffix(r.URL.Path, ".html")
+		if to == "/index" {
+			to = "/"
+		}
+		if r.URL.RawQuery != "" {
+			to += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, to, http.StatusMovedPermanently)
+		return
+	}
+
+	p := strings.TrimPrefix(r.URL.Path, "/")
+	if p == "" {
+		p = "index.html"
+	}
+	if p == "login" {
+		p = "login.html"
+	}
+	if !strings.Contains(path.Base(p), ".") {
+		p += ".html"
+	}
+
+	f, err := s.web.Open(p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil || stat.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	data, err := fs.ReadFile(s.web, p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	// 静态资源按扩展名给 Content-Type，页面不缓存，资源短缓存
+	// 页面里引用的 css/js 统一带上 ?v=<启动时间>，
+	// 这样重启后客户端一定会重新拉，Cloudflare 的边缘缓存也绕得过去。
+	if strings.HasSuffix(p, ".html") {
+		data = reAssetRef.ReplaceAll(data, []byte(`.$1?v=`+s.assetVer+`"`))
+	}
+
+	switch filepath.Ext(p) {
+	case ".css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	case ".js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	case ".svg":
+		w.Header().Set("Content-Type", "image/svg+xml")
+	case ".png":
+		w.Header().Set("Content-Type", "image/png")
+	}
+	if strings.HasSuffix(p, ".html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
+
+	http.ServeContent(w, r, p, stat.ModTime(), bytes.NewReader(data))
+}
+
+// ---------------------------------------------------------------- 登录
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if body.Token != s.auth.Token() {
+		writeErr(w, http.StatusUnauthorized, "令牌不对")
+		return
+	}
+	s.auth.SetCookie(w, r)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	s.auth.ClearCookie(w)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---------------------------------------------------------------- 读接口
+
+func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
+	b, err := s.st.Bootstrap()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	b.DataDir = s.dataDir
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
+	b, err := s.st.Bootstrap()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, digest.Build(b, r.URL.Query().Get("range")))
+}
+
+func (s *Server) handleDigestMarkdown(w http.ResponseWriter, r *http.Request) {
+	b, err := s.st.Bootstrap()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	d := digest.Build(b, r.URL.Query().Get("range"))
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="digest.md"`)
+	io.WriteString(w, digest.Markdown(d))
+}
+
+func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
+	list, err := s.st.Activity(200)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// ---------------------------------------------------------------- 写接口
+
+func (s *Server) handleToggleTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	status, title, err := s.st.ToggleTask(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	s.st.AddActivity("task", title, "状态改为 "+status, "Web")
+	s.hub.Broadcast("tasks")
+	writeJSON(w, http.StatusOK, map[string]string{"status": status})
+}
+
+func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PID   string `json:"pid"`
+		Title string `json:"title"`
+		Due   string `json:"due"`
+		Tag   string `json:"tag"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if strings.TrimSpace(body.Title) == "" {
+		writeErr(w, http.StatusBadRequest, "标题不能为空")
+		return
+	}
+	if body.PID == "" {
+		writeErr(w, http.StatusBadRequest, "缺少课题")
+		return
+	}
+	t, err := s.st.CreateTask(body.PID, body.Title, body.Due, body.Tag)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.st.AddEvent("task", t.Title, "新建任务："+t.Title, "我", "")
+	s.st.AddActivity("task", t.Title, "新建任务", "Web")
+	s.hub.Broadcast("tasks")
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name  string `json:"name"`
+		Stage string `json:"stage"`
+		Role  string `json:"role"`
+		Due   string `json:"due"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeErr(w, http.StatusBadRequest, "名称不能为空")
+		return
+	}
+	p, err := s.st.CreateProject(body.Name, body.Stage, body.Role, body.Due)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.st.AddActivity("edit", p.Name, "新建课题", "Web")
+	s.hub.Broadcast("projects")
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleCreateDeck(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PID  string `json:"pid"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeErr(w, http.StatusBadRequest, "名称不能为空")
+		return
+	}
+	d, err := s.st.CreateDeck(body.PID, body.Name)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.st.AddActivity("deck", d.Name, "新建 deck", "Web")
+	s.hub.Broadcast("decks")
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleAddDeckPage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		HTML  string `json:"html"`
+		Notes string `json:"notes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if strings.TrimSpace(body.HTML) == "" {
+		writeErr(w, http.StatusBadRequest, "页面内容不能为空")
+		return
+	}
+	if err := s.st.AddDeckPage(id, body.HTML, body.Notes); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.st.AddEvent("deck", s.st.DeckName(id), "新增一页，快照版本 +1", "我", "is-done")
+	s.st.AddActivity("deck", s.st.DeckName(id), "新增页面", "Web")
+	s.hub.Broadcast("decks")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(64 << 20); err != nil {
+		writeErr(w, http.StatusBadRequest, "上传失败："+err.Error())
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "缺少文件")
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, 64<<20))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取失败")
+		return
+	}
+
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(header.Filename)), ".")
+	kind := ext
+	if kind == "" {
+		kind = "bin"
+	}
+	dst := filepath.Join(s.st.FilesDir, sha+"."+kind)
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	mount := r.FormValue("mount")
+	if mount == "" {
+		mount = "未分类"
+	}
+	id, err := s.st.AddFile(fileMeta(header.Filename, kind, mount, r.FormValue("source")),
+		int64(len(data)), sha, dst, r.FormValue("period"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.st.AddEvent("file", header.Filename, "上传 "+header.Filename, "我", "")
+	s.st.AddActivity("upload", header.Filename, humanBytes(int64(len(data)))+" · 挂到「"+mount+"」", "Web")
+	s.hub.Broadcast("files")
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	name, p, err := s.st.FilePath(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Query().Get("dl") == "1" {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	}
+	http.ServeFile(w, r, p)
+}
+
+// 桌面壳每秒轮询这个：只要一个灯色和一行字
+func (s *Server) handleAgentLive(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, s.st.AgentLive())
+}
+
+func (s *Server) handleGetRemote(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.st.Remote())
+}
+
+func (s *Server) handleRemote(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action string `json:"action"`
+		Page   int    `json:"page"`
+		DeckID string `json:"deck_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	remote, err := s.st.SetRemote(body.Action, body.Page, body.DeckID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.hub.Broadcast("remote")
+	writeJSON(w, http.StatusOK, remote)
+}
+
+// ---------------------------------------------------------------- 编辑器
+
+func (s *Server) handleDeckDoc(w http.ResponseWriter, r *http.Request) {
+	doc, err := s.st.DeckDoc(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "演示不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
+}
+
+func (s *Server) handleSaveDeckDoc(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var doc model.DeckDoc
+	r.Body = http.MaxBytesReader(w, r.Body, 24<<20)
+	if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+		writeErr(w, http.StatusBadRequest, "内容太大或格式不对")
+		return
+	}
+	rev, err := s.st.SaveDeckDoc(id, &doc)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.st.AddEvent("deck", s.st.DeckName(id), "保存编辑，版本 v"+fmt.Sprint(rev), "我", "is-done")
+	s.st.AddActivity("deck", s.st.DeckName(id), "保存编辑 → v"+fmt.Sprint(rev), "Web")
+	s.hub.Broadcast("decks")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rev": rev})
+}
+
+func (s *Server) handleCreateDeckDoc(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		model.DeckDoc
+		ProjectID string `json:"project_id"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 24<<20)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "内容太大或格式不对")
+		return
+	}
+	doc, err := s.st.CreateDeckDoc(body.ProjectID, &body.DeckDoc)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.st.AddActivity("deck", doc.Name, "新建演示", "Web")
+	s.hub.Broadcast("decks")
+	writeJSON(w, http.StatusOK, doc)
+}
+
+func (s *Server) handleSkeletons(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"skeletons": store.Skeletons()})
+}
+
+func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Tool   string `json:"tool"`
+		Name   string `json:"name"`
+		Cmd    string `json:"cmd"`
+		State  string `json:"state"`
+		Tokens string `json:"tokens"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if body.Name == "" {
+		writeErr(w, http.StatusBadRequest, "缺少会话名")
+		return
+	}
+	if body.State == "" {
+		body.State = "work"
+	}
+
+	if _, err := s.st.UpsertSession(body.Tool, body.Name, body.Cmd, body.State, body.Tokens); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.st.AddEvent("agent", body.Name, agentText(body.State, body.Name), body.Tool, agentCls(body.State))
+	s.hub.Broadcast("agent")
+
+	if body.State == "done" || body.State == "err" {
+		go s.notifier.NotifyAgentEvent(body.State, body.Name)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func agentText(state, name string) string {
+	switch state {
+	case "done":
+		return name + " 已完成"
+	case "err":
+		return name + " 出错"
+	case "wait":
+		return name + " 等待确认"
+	default:
+		return name + " 开始工作"
+	}
+}
+
+func agentCls(state string) string {
+	switch state {
+	case "done":
+		return "is-done"
+	case "err", "wait":
+		return "is-warn"
+	default:
+		return ""
+	}
+}
+
+func (s *Server) handleToggleRule(w http.ResponseWriter, r *http.Request) {
+	on, err := s.st.ToggleRule(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "规则不存在")
+		return
+	}
+	s.hub.Broadcast("rules")
+	writeJSON(w, http.StatusOK, map[string]bool{"on": on})
+}
+
+func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+	res := s.notifier.Test()
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	keys := []string{"dingtalk_webhook", "dingtalk_secret", "smtp_host", "smtp_port",
+		"smtp_user", "smtp_to", "storage_dir", "public_url"}
+	out := map[string]string{}
+	for _, k := range keys {
+		out[k] = s.st.Setting(k, "")
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
+	var body map[string]string
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	allowed := map[string]bool{
+		"dingtalk_webhook": true, "dingtalk_secret": true,
+		"smtp_host": true, "smtp_port": true, "smtp_user": true,
+		"smtp_pass": true, "smtp_to": true, "public_url": true,
+	}
+	for k, v := range body {
+		if !allowed[k] {
+			continue
+		}
+		if err := s.st.SetSetting(k, v); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	s.st.AddActivity("edit", "设置", "更新推送配置", "Web")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---------------------------------------------------------------- 工具
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func fileMeta(name, kind, mount, source string) model.File {
+	return model.File{Name: name, Kind: kind, Mount: mount, From: source}
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}

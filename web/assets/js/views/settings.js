@@ -1,0 +1,394 @@
+/* ==========================================================================
+   views/settings.js —— 设置
+   外观 / 通知规则 / MCP 接入 / 存储 / 活动日志 / 关于
+   ========================================================================== */
+
+RD.views.settings = function(){
+  const TABS = ['general','notify','mcp','storage','activity','about'];
+  const hash = location.hash.replace('#', '');
+  const tab = TABS.indexOf(hash) >= 0 ? hash : (RD.state.setTab || 'general');
+
+  const body = {
+    general:  setGeneral,
+    notify:   setNotify,
+    mcp:      setMcp,
+    storage:  setStorage,
+    activity: setActivity,
+    about:    setAbout
+  }[tab] || setGeneral;
+
+  return `
+  <div class="view-inner">
+    <div class="page-head">
+      <div>
+        <div class="page-title">设置</div>
+        <div class="page-sub">一套 token 管所有端 · 一套通知规则管所有提醒 · 一个 MCP 管所有工具</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="set-grid">
+        <div class="set-nav">
+          <a class="${tab === 'general'  ? 'is-on' : ''}" onclick="setSetTab('general')">外观</a>
+          <a class="${tab === 'notify'   ? 'is-on' : ''}" onclick="setSetTab('notify')">通知规则</a>
+          <a class="${tab === 'mcp'      ? 'is-on' : ''}" onclick="setSetTab('mcp')">MCP 接入</a>
+          <a class="${tab === 'storage'  ? 'is-on' : ''}" onclick="setSetTab('storage')">存储</a>
+          <a class="${tab === 'activity' ? 'is-on' : ''}" onclick="setSetTab('activity')">活动日志</a>
+          <a class="${tab === 'about'    ? 'is-on' : ''}" onclick="setSetTab('about')">关于</a>
+        </div>
+        <div class="set-body">${body()}</div>
+      </div>
+    </div>
+  </div>`;
+};
+
+/* 渲染后填充异步数据（渠道配置） */
+RD.views.settings.after = function(){
+  const hash = location.hash.replace('#', '');
+  const tab = ['general','notify','mcp','storage','activity','about'].indexOf(hash) >= 0
+    ? hash : (RD.state.setTab || 'general');
+  if (tab !== 'notify') return;
+  RD.api.req('/api/settings').then(s => {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+    set('s-dingtalk', s.dingtalk_webhook);
+    set('s-secret', s.dingtalk_secret);
+    set('s-smtp-host', s.smtp_host);
+    set('s-smtp-user', s.smtp_user);
+    set('s-smtp-to', s.smtp_to);
+  }).catch(() => {});
+};
+
+function setSetTab(tab){
+  RD.state.setTab = tab;
+  location.hash = tab;
+  RD.refresh();
+}
+
+function toggleSwitch(el, fn){
+  el.classList.toggle('is-on');
+  if (fn) fn();
+}
+
+function applyTheme(id){
+  RD.util.setTheme(id);
+  RD.refresh();
+}
+
+/* ---------------------------------------------------------------- 外观 */
+function setGeneral(){
+  const U = RD.util, D = RD.data;
+
+  return `
+    <div>
+      <div class="set-sec-title">外观</div>
+      <div class="field">
+        <div class="field-label">主题</div>
+        <div class="field-ctl">
+          <div class="theme-row">
+            ${D.THEMES.map(t => `
+              <div class="theme-opt ${RD.state.theme === t.id ? 'is-on' : ''}" onclick="applyTheme('${t.id}')">
+                <span class="theme-dot" style="background:${t.color}"></span>${t.name}
+              </div>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label">默认课题</div>
+        <div class="field-ctl">
+          <select class="inp" style="max-width:220px" onchange="RD.util.setProject(this.value);RD.refresh()">
+            ${D.PROJECTS.map(p => `<option value="${p.id}" ${p.id === RD.state.proj ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="set-sec-title">访问</div>
+      <div class="field">
+        <div class="field-label">访问令牌</div>
+        <div class="field-ctl">
+          <input class="inp is-mono" value="已配置（见启动日志）" readonly>
+          <button class="btn is-mini" onclick="RD.api.post('/api/logout').then(()=>location.href='/login')">退出登录</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label">监听地址</div>
+        <div class="field-ctl"><input class="inp is-mono" value="${U.esc(location.origin)}" readonly></div>
+      </div>
+      <div class="field">
+        <div class="field-label">局域网访问</div>
+        <div class="field-ctl">
+          ${(() => {
+            const local = ['127.0.0.1','localhost','::1'].indexOf(location.hostname) >= 0;
+            return local
+              ? '<span class="chip is-line">仅本机</span><span class="small muted">手机端与背屏需要改用 -addr 0.0.0.0:20114 启动</span>'
+              : '<span class="badge is-green">已开放</span><span class="small muted">同网段的手机可直接访问</span>';
+          })()}
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- 通知规则 */
+function setNotify(){
+  const U = RD.util, D = RD.data;
+
+  return `
+    <div>
+      <div class="set-sec-title">规则</div>
+      <div class="small muted" style="margin-bottom:10px">
+        所有提醒集中在这一张表里，到点由服务端定时器触发。
+      </div>
+      <div class="panel" style="box-shadow:none">
+        <div class="panel-body flush">
+          <table class="table">
+            <thead>
+              <tr><th>规则</th><th>触发</th><th>时间</th><th>渠道</th><th style="width:56px">启用</th></tr>
+            </thead>
+            <tbody>
+              ${D.NOTIFY_RULES.map(r => `
+                <tr>
+                  <td><b style="color:var(--ink)">${U.esc(r.name)}</b></td>
+                  <td class="small muted">${U.esc(r.trigger)}</td>
+                  <td class="mono faint">${U.esc(r.at)}</td>
+                  <td>${r.ch.map(c => `<span class="chip is-line" style="margin-right:4px">${U.esc(c)}</span>`).join('')}</td>
+                  <td>
+                    <div class="switch ${r.on ? 'is-on' : ''}"
+                         onclick="toggleSwitch(this, () => RD.api.toggleRule('${r.id}'))"></div>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="set-sec-title">渠道</div>
+      <div class="callout" style="margin-bottom:12px;font-size:12px">
+        下面这套配置由上面所有规则共用，保存后立即生效。
+      </div>
+      <div class="field">
+        <div class="field-label">钉钉 Webhook</div>
+        <div class="field-ctl"><input class="inp is-mono" id="s-dingtalk" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">加签密钥</div>
+        <div class="field-ctl"><input class="inp is-mono" id="s-secret" placeholder="SEC…"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">SMTP 服务器</div>
+        <div class="field-ctl"><input class="inp is-mono" id="s-smtp-host" placeholder="smtp.qq.com:465"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">发件账号</div>
+        <div class="field-ctl"><input class="inp is-mono" id="s-smtp-user" placeholder="you@example.com"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">收件人</div>
+        <div class="field-ctl"><input class="inp is-mono" id="s-smtp-to" placeholder="逗号分隔多人"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">操作</div>
+        <div class="field-ctl">
+          <button class="btn is-mini is-primary" onclick="saveChannels()">保存</button>
+          <button class="btn is-mini" onclick="testNotify()">发一条试试</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function saveChannels(){
+  const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  RD.api.saveSettings({
+    dingtalk_webhook: v('s-dingtalk'),
+    dingtalk_secret:  v('s-secret'),
+    smtp_host:        v('s-smtp-host'),
+    smtp_user:        v('s-smtp-user'),
+    smtp_to:          v('s-smtp-to')
+  }).then(() => RD.ui.toast('已保存')).catch(e => RD.ui.toast(e.message));
+}
+
+function testNotify(){
+  RD.api.testNotify().then(res => {
+    RD.ui.toast(Object.keys(res).map(k => k + ' ' + res[k]).join(' · '));
+  }).catch(e => RD.ui.toast(e.message));
+}
+
+/* ---------------------------------------------------------------- MCP */
+function setMcp(){
+  const U = RD.util;
+  const groups = [
+    {prefix:'project_', tools:['project_list']},
+    {prefix:'task_',    tools:['task_list','task_create','task_update','task_timeline']},
+    {prefix:'deck_',    tools:['deck_list','deck_read','deck_write_page']},
+    {prefix:'meeting_', tools:['meeting_current','meeting_digest']},
+    {prefix:'agent_',   tools:['agent_status','agent_sessions']},
+    {prefix:'file_',    tools:['file_list']},
+    {prefix:'',         tools:['digest']}
+  ];
+  const total = groups.reduce((n, g) => n + g.tools.length, 0);
+  const endpoint = location.origin + '/mcp';
+
+  return `
+    <div>
+      <div class="set-sec-title">服务地址</div>
+      <div class="small muted" style="margin-bottom:10px">
+        一个 server 统一管所有工具，AI 端只配一次。
+      </div>
+      <div class="field">
+        <div class="field-label">HTTP 端点</div>
+        <div class="field-ctl">
+          <input class="inp is-mono" value="${U.esc(endpoint)}" readonly>
+          <button class="btn is-mini" onclick="copyText('${U.esc(endpoint)}')">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label">工具数</div>
+        <div class="field-ctl"><span class="mono">${total}</span><span class="small faint">个，按前缀分组</span></div>
+      </div>
+      <div class="field">
+        <div class="field-label">鉴权</div>
+        <div class="field-ctl"><span class="small muted">复用访问令牌，不再单独签发</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="set-sec-title">工具清单</div>
+      <div class="panel" style="box-shadow:none">
+        <div class="panel-body flush">
+          <table class="table">
+            <thead><tr><th style="width:110px">前缀</th><th>工具</th></tr></thead>
+            <tbody>
+              ${groups.map(g => `
+                <tr>
+                  <td class="mono" style="color:var(--accent-ink)">${g.prefix || '—'}</td>
+                  <td>${g.tools.map(t => `<span class="chip is-line" style="margin:0 4px 4px 0">${U.esc(t)}</span>`).join('')}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="set-sec-title">接入片段</div>
+      <div class="panel" style="box-shadow:none">
+        <div class="panel-body">
+          <pre class="mono" style="margin:0;white-space:pre-wrap;line-height:1.7;color:var(--body)">{
+  "mcpServers": {
+    "research": {
+      "url": "${U.esc(endpoint)}",
+      "headers": { "Authorization": "Bearer &lt;token&gt;" }
+    }
+  }
+}</pre>
+        </div>
+      </div>
+    </div>`;
+}
+
+function copyText(text){
+  navigator.clipboard.writeText(text).then(() => RD.ui.toast('已复制')).catch(() => RD.ui.toast('复制失败'));
+}
+
+/* ---------------------------------------------------------------- 存储 */
+function setStorage(){
+  const D = RD.data;
+  return `
+    <div>
+      <div class="set-sec-title">位置</div>
+      <div class="field">
+        <div class="field-label">数据目录</div>
+        <div class="field-ctl"><input class="inp is-mono" value="${RD.util.esc(D.DATADIR)}" readonly></div>
+      </div>
+      <div class="field">
+        <div class="field-label">数据库</div>
+        <div class="field-ctl"><span class="mono">research.db</span><span class="small faint">SQLite · WAL</span></div>
+      </div>
+      <div class="field">
+        <div class="field-label">文件库</div>
+        <div class="field-ctl"><span class="mono">${D.FILES.length}</span><span class="small faint">个文件 · 按内容哈希存储</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="set-sec-title">备份</div>
+      <div class="field">
+        <div class="field-label">手动备份</div>
+        <div class="field-ctl">
+          <button class="btn is-mini" onclick="RD.ui.toast('直接复制数据目录即可，SQLite 已开 WAL')">怎么做</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label">上传文件</div>
+        <div class="field-ctl"><button class="btn is-mini" onclick="RD.ui.pickFile()">选择文件</button></div>
+      </div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- 活动日志 */
+function setActivity(){
+  const U = RD.util, D = RD.data;
+
+  const typeMeta = {
+    view:   {label:'浏览', cls:''},
+    edit:   {label:'编辑', cls:'is-accent'},
+    upload: {label:'上传', cls:'is-green'},
+    task:   {label:'任务', cls:'is-amber'},
+    deck:   {label:'deck', cls:'is-accent'},
+    agent:  {label:'Agent', cls:'is-accent'},
+    notify: {label:'通知', cls:'is-green'}
+  };
+
+  return `
+    <div>
+      <div class="set-sec-title">活动日志</div>
+      <div class="small muted" style="margin-bottom:10px">
+        审计（谁改了什么）与访问统计（谁看了什么）合并成一张表，按类型筛选即可还原两种视图。
+      </div>
+
+      <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+        <span class="chip is-line" style="border-color:var(--accent);color:var(--accent-ink)">全部</span>
+        <span class="chip is-line">浏览</span>
+        <span class="chip is-line">编辑</span>
+        <span class="chip is-line">上传</span>
+        <span class="chip is-line">Agent</span>
+        <span class="chip is-line">通知</span>
+      </div>
+
+      <div class="panel" style="box-shadow:none">
+        <div class="panel-body flush">
+          <table class="table">
+            <thead><tr><th style="width:96px">时间</th><th style="width:64px">类型</th><th>对象</th><th>详情</th><th style="width:88px">来源</th></tr></thead>
+            <tbody>
+              ${D.ACTIVITY.map(a => {
+                const m = typeMeta[a.type] || {label:a.type, cls:''};
+                return `
+                <tr>
+                  <td class="mono faint" style="font-size:11px">${U.esc(a.t)}</td>
+                  <td><span class="badge ${m.cls}">${m.label}</span></td>
+                  <td style="color:var(--ink)">${U.esc(a.obj)}</td>
+                  <td class="small muted">${U.esc(a.detail)}</td>
+                  <td class="mono faint" style="font-size:11px">${U.esc(a.from)}</td>
+                </tr>`;
+              }).join('') || '<tr><td colspan="5" class="empty">还没有记录</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div style="margin-top:10px;font-size:11.5px;color:var(--faint)">保留最近 200 条。</div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- 关于 */
+function setAbout(){
+  return `
+    <div>
+      <div class="set-sec-title">版本</div>
+      <div class="field"><div class="field-label">当前版本</div><div class="field-ctl"><span class="mono">v0.1.0</span></div></div>
+      <div class="field"><div class="field-label">服务</div><div class="field-ctl"><span class="mono faint">researchd · 单二进制</span></div></div>
+      <div class="field"><div class="field-label">数据模型</div><div class="field-ctl"><span class="small muted">Project / Task / Period / Deck / Event / Asset</span></div></div>
+      <div class="field"><div class="field-label">前端</div><div class="field-ctl"><span class="small muted">多页静态站点，内嵌进二进制</span></div></div>
+    </div>`;
+}

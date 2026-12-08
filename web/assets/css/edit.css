@@ -1,0 +1,770 @@
+/* ==========================================================================
+   edit.css —— 页编辑器外壳
+   --------------------------------------------------------------------------
+   编辑器外壳：左边页列表、中间白色页面、右边插入与本页设置。
+   页面本身由 iframe 渲染，deck.css 只在 iframe 里生效，不污染外壳。
+   ========================================================================== */
+
+body.is-edit {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body.is-edit [hidden] {
+  display: none !important;
+}
+
+/* 顶栏 ------------------------------------------------------------------- */
+.edit-bar {
+  gap: 14px;
+}
+
+.edit-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.edit-brand .back {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.edit-brand .back:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.edit-title {
+  width: min(420px, 38vw);
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  outline: none;
+}
+
+.edit-title:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.edit-title:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.edit-date {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  color: var(--muted);
+  outline: none;
+}
+
+.edit-date:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.edit-date:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.edit-state {
+  min-width: 56px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.edit-state.is-dirty {
+  color: var(--amber);
+}
+
+/* 三栏骨架 --------------------------------------------------------------- */
+.edit-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr) 252px;
+}
+
+/* 左：页列表 ------------------------------------------------------------- */
+.edit-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.rail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rail-head span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.rail-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+
+.rail-foot {
+  padding: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.sl-item {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  font-family: var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sl-item:hover {
+  background: var(--bg);
+}
+
+.sl-item.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.sl-no {
+  flex: 0 0 18px;
+  padding-top: 1px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.sl-main {
+  min-width: 0;
+}
+
+.sl-title {
+  display: block;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sl-tag {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* 中：画布 --------------------------------------------------------------- */
+.edit-canvas {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 22px 24px 64px;
+  background: var(--bg);
+}
+
+.edit-stage {
+  position: relative;
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.edit-frame {
+  display: block;
+  width: 100%;
+  min-height: 520px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.06);
+}
+
+.blk-tools {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+.blk-tools button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.blk-tools button:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.blk-tools button[data-blk="del"]:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+/* 右：插入与本页 --------------------------------------------------------- */
+.edit-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.side-sec {
+  padding: 14px 14px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.side-sec h3,
+.side-sec summary {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.side-sec summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.side-sec summary::-webkit-details-marker {
+  display: none;
+}
+
+.side-sec summary::after {
+  content: "▾";
+  float: right;
+  color: var(--faint);
+}
+
+.side-sec[open] summary::after {
+  content: "▴";
+}
+
+.ins {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ins button {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--body);
+  cursor: pointer;
+}
+
+.ins button:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.side-notes,
+.side-css {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--body);
+  resize: vertical;
+  outline: none;
+}
+
+.side-css {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.side-notes:focus,
+.side-css:focus {
+  border-color: var(--accent);
+}
+
+.side-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.side-size {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--body);
+  cursor: pointer;
+}
+
+.side-size:focus {
+  border-color: var(--accent);
+}
+
+.btn.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.side-foot {
+  margin: auto 0 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* 窄屏 ------------------------------------------------------------------- */
+@media (max-width: 1000px) {
+  body.is-edit {
+    height: auto;
+    overflow: auto;
+  }
+
+  .edit-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .edit-rail {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rail-head {
+    display: none;
+  }
+
+  .rail-list {
+    display: flex;
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .sl-item {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .sl-main {
+    display: none;
+  }
+
+  .rail-foot {
+    border-top: 0;
+    padding: 8px 10px 8px 0;
+  }
+
+  .edit-canvas {
+    overflow: visible;
+    padding: 14px;
+  }
+
+  .edit-side {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .side-foot {
+    margin-top: 0;
+  }
+}
+
+/* 页列表 / 大纲切换 ------------------------------------------------------- */
+.rail-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.rail-tab {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.rail-tab:hover {
+  color: var(--ink);
+}
+
+.rail-tab.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* 大纲 ------------------------------------------------------------------- */
+.rail-outline {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+
+.ol-item {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  font-family: var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ol-item:hover {
+  background: var(--bg);
+}
+
+.ol-item.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.ol-no {
+  flex: 0 0 18px;
+  padding-top: 1px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.ol-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ol-h {
+  overflow: hidden;
+  color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ol-h1 {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ol-h2,
+.ol-h3,
+.ol-h4 {
+  padding-left: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ol-h3,
+.ol-h4 {
+  padding-left: 16px;
+  color: var(--faint);
+}
+
+.ol-empty {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.ol-meta {
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+/* 拖拽 ------------------------------------------------------------------- */
+.sl-item.is-dragging {
+  opacity: 0.4;
+}
+
+.sl-item.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.sl-item.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* AI --------------------------------------------------------------------- */
+.ai-model {
+  margin-left: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.ai-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ai-grid button {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--body);
+  cursor: pointer;
+}
+
+.ai-grid button:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ai-grid button:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.ai-grid button.is-busy {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.ai-hint {
+  margin: 8px 0 0;
+  min-height: 14px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* 骨架弹层 --------------------------------------------------------------- */
+.sk-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.sk-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.38);
+}
+
+.sk-card {
+  position: relative;
+  width: 620px;
+  max-width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 20px 22px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+}
+
+.sk-card h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.sk-sub {
+  margin: 4px 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sk-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-family: var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sk-item:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.sk-item b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sk-item span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.sk-item i {
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--faint);
+}
+
+.sk-err {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 14px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+@media (max-width: 720px) {
+  .sk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+/* ---------------------------------------------------------------- 本项目补充
+   edit.css 原本挂在 admin.css 上，这里补上它依赖的几个外壳类。 */
+
+.edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex: 0 0 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.app-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.btn.is-block {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  z-index: 80;
+  padding: 9px 16px;
+  border-radius: var(--r-md);
+  background: var(--ink);
+  font-size: 12.5px;
+  color: var(--surface);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+.toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast.is-err {
+  background: var(--red);
+  color: #fff;
+}

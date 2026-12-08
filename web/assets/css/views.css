@@ -1,0 +1,184 @@
+/* ==========================================================================
+   views.css —— 各视图专属排版
+   只允许引用 components.css 里的原子组件，不重复定义按钮/面板。
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- 通用栅格 */
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.grid-2-1{display:grid;grid-template-columns:1.9fr 1fr;gap:16px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:16px}
+
+/* ---------------------------------------------------------------- 概览 */
+.hero{
+  display:flex;align-items:center;gap:18px;padding:16px 18px;
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
+  box-shadow:var(--shadow);
+}
+.hero-main{min-width:0}
+.hero-kicker{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.hero-title{font-size:17px;font-weight:650;color:var(--ink);letter-spacing:-.02em}
+.hero-meta{display:flex;gap:14px;margin-top:4px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.hero-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+
+/* ---------------------------------------------------------------- 任务行 */
+.task-row{
+  display:flex;align-items:flex-start;gap:10px;padding:9px 16px;
+  border-bottom:1px solid var(--line-soft);transition:background .1s;
+}
+.task-row:last-child{border-bottom:0}
+.task-row:hover{background:var(--bg)}
+.check{
+  width:15px;height:15px;flex:0 0 15px;margin-top:3px;border-radius:4px;
+  border:1.5px solid var(--faint);display:grid;place-items:center;transition:all .12s;
+}
+.check:hover{border-color:var(--accent)}
+.check svg{width:9px;height:9px;stroke:#fff;stroke-width:3;opacity:0}
+.task-row.is-done .check{background:var(--green);border-color:var(--green)}
+.task-row.is-done .check svg{opacity:1}
+.task-row.is-done .task-title{color:var(--faint);text-decoration:line-through}
+.task-main{flex:1;min-width:0}
+.task-title{font-size:13px;color:var(--ink);line-height:1.5}
+.task-meta{display:flex;align-items:center;gap:8px;margin-top:3px;font-size:11px;color:var(--faint);flex-wrap:wrap}
+.task-meta .sep{width:1px;height:9px;background:var(--line)}
+.task-right{margin-left:auto;display:flex;align-items:center;gap:6px;padding-top:1px}
+.due{font-size:11px;font-variant-numeric:tabular-nums;color:var(--faint)}
+.due.is-late{color:var(--red);font-weight:600}
+.due.is-today{color:var(--amber);font-weight:600}
+
+/* ---------------------------------------------------------------- Agent 卡片 */
+.agent-card{padding:16px;display:flex;flex-direction:column;gap:12px}
+.agent-now{display:flex;align-items:center;gap:10px}
+.agent-now .lamp{width:9px;height:9px;flex:0 0 9px}
+.agent-now-text{font-size:13px;color:var(--ink);font-weight:600;line-height:1.3}
+.agent-now-sub{font-size:11px;color:var(--faint);font-weight:400;margin-top:1px}
+.agent-sess{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.agent-sess li{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.agent-sess .nm{color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-sess .tm{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+
+/* ---------------------------------------------------------------- 倒计时 */
+.countdown{display:flex;align-items:baseline;gap:8px}
+.cd-num{font-size:34px;font-weight:650;color:var(--ink);letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.cd-unit{font-size:12px;color:var(--muted)}
+.cd-when{font-size:12px;color:var(--faint);margin-top:6px}
+.period-card{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r-md);padding:12px 14px;background:var(--surface)}
+.period-label{font-size:10.5px;color:var(--accent);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}
+
+/* ---------------------------------------------------------------- 看板 */
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start}
+.col-head{display:flex;align-items:center;gap:8px;padding:0 4px 10px}
+.col-head .t{font-size:12.5px;font-weight:600;color:var(--ink)}
+.col-head .n{font-size:11px;color:var(--faint)}
+.col{display:flex;flex-direction:column;gap:8px}
+.tcard{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);
+  padding:11px 12px;cursor:pointer;transition:border-color .12s,transform .12s;
+}
+.tcard:hover{border-color:var(--accent-line);transform:translateY(-1px)}
+.tcard .tt{font-size:13px;color:var(--ink);line-height:1.5;font-weight:500}
+.tcard .tm{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:11px;color:var(--faint)}
+.tcard.is-done{opacity:.62}
+
+/* ---------------------------------------------------------------- 组会 */
+.period-list{display:flex;flex-direction:column;gap:10px}
+.period-row{
+  display:grid;grid-template-columns:150px 1fr auto;gap:16px;align-items:center;
+  padding:13px 16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);
+}
+.period-row.is-current{border-left:3px solid var(--accent);background:var(--accent-soft)}
+.period-row .pr-when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.period-row .pr-when b{display:block;font-size:13.5px;color:var(--ink);font-weight:600;letter-spacing:-.01em}
+.period-row .pr-items{display:flex;gap:6px;flex-wrap:wrap}
+.period-row .pr-stat{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--faint)}
+
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.cal-dow{background:var(--bg);padding:6px 0;text-align:center;font-size:11px;color:var(--faint)}
+.cal-day{background:var(--surface);min-height:74px;padding:6px 7px;font-size:11px;color:var(--faint);position:relative}
+.cal-day.is-out{background:var(--bg);color:var(--line)}
+.cal-day.is-today{box-shadow:inset 0 0 0 2px var(--accent)}
+.cal-day .d{font-variant-numeric:tabular-nums;font-size:11.5px}
+.cal-ev{margin-top:4px;font-size:10.5px;line-height:1.35;padding:2px 4px;border-radius:3px;background:var(--accent-soft);color:var(--accent-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cal-ev.is-task{background:var(--line-soft);color:var(--muted)}
+.cal-ev.is-due{background:var(--amber-soft);color:var(--amber)}
+
+/* ---------------------------------------------------------------- 演示 */
+.deck-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.deck-card{
+  border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);
+  overflow:hidden;cursor:pointer;transition:border-color .12s,box-shadow .12s;
+}
+.deck-card:hover{border-color:var(--accent-line);box-shadow:0 4px 16px rgba(15,23,42,.06)}
+.deck-thumb{
+  aspect-ratio:16/10;background:var(--bg);border-bottom:1px solid var(--line-soft);
+  padding:16px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;
+}
+.deck-thumb .dt-eyebrow{font-size:7px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase}
+.deck-thumb .dt-title{font-size:15px;font-weight:650;color:var(--ink);line-height:1.2;letter-spacing:-.02em}
+.deck-thumb .dt-lead{font-size:8.5px;color:var(--muted)}
+.deck-thumb .dt-rule{height:1px;background:var(--line);margin:2px 0}
+.deck-thumb .dt-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:auto}
+.deck-thumb .dt-cards i{display:block;height:16px;border-radius:2px;background:var(--surface);border:1px solid var(--line-soft)}
+.deck-body{padding:10px 12px}
+.deck-name{font-size:13px;font-weight:600;color:var(--ink);line-height:1.4}
+.deck-meta{display:flex;align-items:center;gap:7px;margin-top:5px;font-size:11px;color:var(--faint)}
+
+/* ---------------------------------------------------------------- 演示：组件库预览
+   这一段就是 deck.css 的缩微版，正式接入时整体替换成 deck.css
+   ---------------------------------------------------------------- */
+.slide-demo{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:26px 30px;margin-bottom:16px}
+.slide-demo h1{font-size:26px;font-weight:650;color:var(--ink);letter-spacing:-.02em;line-height:1.25;margin:6px 0 8px}
+.slide-demo h2{font-size:17px;font-weight:600;color:var(--ink);margin:22px 0 10px}
+.slide-demo .lead{font-size:14px;color:var(--muted);line-height:1.65}
+.slide-demo .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.slide-demo .card{padding:12px}
+.slide-demo .label{font-size:10.5px;color:var(--faint);letter-spacing:.05em;margin-bottom:4px}
+.slide-demo .steps{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.slide-demo .step{display:flex;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg);font-size:13px}
+.slide-demo .step .n{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:600;flex:0 0 18px;padding-top:1px}
+.slide-demo .recap{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 var(--r-md) var(--r-md) 0;padding:12px 14px;font-size:13px;margin:10px 0}
+.slide-demo .recap-label{font-size:10.5px;color:var(--accent);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}
+.slide-demo .quote{border-left:3px solid var(--accent);padding-left:14px;font-size:14px;color:var(--ink);line-height:1.7;margin:12px 0}
+.slide-demo .takeaway{border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:var(--r-md);padding:12px 14px;font-size:13px;color:var(--ink);margin-top:12px}
+.slide-demo .metric-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.slide-demo .metric{border:1px solid var(--line);border-radius:var(--r-md);padding:12px}
+.slide-demo .metric .v{font-size:22px;font-weight:650;color:var(--ink);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.slide-demo .metric .l{font-size:11px;color:var(--muted)}
+
+/* ---------------------------------------------------------------- Agent */
+.agent-hero{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.sess-list{display:flex;flex-direction:column}
+.sess-row{
+  display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;
+  padding:11px 16px;border-bottom:1px solid var(--line-soft);font-size:12.5px;
+}
+.sess-row:last-child{border-bottom:0}
+.sess-row:hover{background:var(--bg)}
+.sess-name{font-size:13px;color:var(--ink);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess-cmd{font-family:var(--mono);font-size:11px;color:var(--faint);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-mini{display:flex;align-items:flex-end;gap:3px;height:34px}
+.bar-mini i{width:8px;background:var(--accent-line);border-radius:2px 2px 0 0;display:block}
+.bar-mini i.on{background:var(--accent)}
+
+/* ---------------------------------------------------------------- 产出 */
+.file-row{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line-soft);font-size:13px}
+.file-row:last-child{border-bottom:0}
+.file-row:hover{background:var(--bg)}
+.file-ico{
+  width:28px;height:28px;flex:0 0 28px;border-radius:var(--r-sm);display:grid;place-items:center;
+  font-size:9px;font-weight:700;letter-spacing:.02em;background:var(--line-soft);color:var(--muted);
+}
+.file-ico.is-pdf{background:var(--red-soft);color:var(--red)}
+.file-ico.is-md{background:var(--accent-soft);color:var(--accent-ink)}
+.file-ico.is-csv{background:var(--green-soft);color:var(--green)}
+.file-ico.is-html{background:var(--amber-soft);color:var(--amber)}
+.file-name{color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-meta{margin-left:auto;font-size:11px;color:var(--faint);white-space:nowrap}
+
+/* ---------------------------------------------------------------- 设置 */
+.set-grid{display:grid;grid-template-columns:180px 1fr;gap:0}
+.set-nav{border-right:1px solid var(--line-soft);padding:10px 8px;display:flex;flex-direction:column;gap:2px}
+.set-nav a{padding:7px 10px;border-radius:var(--r-sm);font-size:13px;color:var(--muted);cursor:pointer}
+.set-nav a:hover{background:var(--line-soft);color:var(--ink)}
+.set-nav a.is-on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.set-body{padding:20px 24px;display:flex;flex-direction:column;gap:22px}
+.set-sec-title{font-size:13px;font-weight:600;color:var(--ink);margin-bottom:10px}

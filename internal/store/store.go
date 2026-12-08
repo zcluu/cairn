@@ -1,0 +1,149 @@
+package store
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// CST 固定东八区，不依赖系统时区，也不读 tzdata。
+var CST = time.FixedZone("CST", 8*3600)
+
+func Now() time.Time { return time.Now().In(CST) }
+
+func Today() string { return Now().Format("2006-01-02") }
+
+func Day(offset int) string {
+	return Now().AddDate(0, 0, offset).Format("2006-01-02")
+}
+
+type Store struct {
+	DB       *sql.DB
+	DataDir  string
+	FilesDir string
+}
+
+func Open(dataDir string) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, err
+	}
+	filesDir := filepath.Join(dataDir, "files")
+	if err := os.MkdirAll(filesDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "research.db")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+
+	s := &Store{DB: db, DataDir: dataDir, FilesDir: filesDir}
+	if err := s.migrate(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return s.DB.Close() }
+
+func (s *Store) migrate() error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS projects(
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, stage TEXT DEFAULT '',
+			role TEXT DEFAULT '', progress INTEGER DEFAULT 0, due TEXT DEFAULT '',
+			created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS tasks(
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'todo', due TEXT DEFAULT '', tag TEXT DEFAULT '',
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS task_events(
+			id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL,
+			text TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS periods(
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, label TEXT NOT NULL,
+			at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'upcoming')`,
+		`CREATE TABLE IF NOT EXISTS decks(
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, period_id TEXT DEFAULT '',
+			name TEXT NOT NULL, pages INTEGER DEFAULT 0, rev INTEGER DEFAULT 1,
+			note TEXT DEFAULT '', styles TEXT DEFAULT '',
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS deck_pages(
+			id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id TEXT NOT NULL,
+			ord INTEGER NOT NULL, html TEXT NOT NULL, notes TEXT DEFAULT '')`,
+		`CREATE TABLE IF NOT EXISTS deck_revs(
+			id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id TEXT NOT NULL,
+			rev INTEGER NOT NULL, pages INTEGER NOT NULL, note TEXT DEFAULT '',
+			snapshot TEXT DEFAULT '', created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS files(
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT DEFAULT '',
+			size TEXT DEFAULT '', bytes INTEGER DEFAULT 0, sha TEXT DEFAULT '',
+			mount TEXT DEFAULT '', source TEXT DEFAULT '', period_id TEXT DEFAULT '',
+			path TEXT DEFAULT '', created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS outputs(
+			id TEXT PRIMARY KEY, project_id TEXT DEFAULT '', kind TEXT NOT NULL,
+			title TEXT NOT NULL, venue TEXT DEFAULT '', state TEXT DEFAULT '',
+			pct INTEGER DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS events(
+			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT DEFAULT '',
+			text TEXT NOT NULL, actor TEXT DEFAULT '', cls TEXT DEFAULT '',
+			created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS activity(
+			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, obj TEXT DEFAULT '',
+			detail TEXT DEFAULT '', source TEXT DEFAULT '', created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS notify_rules(
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger TEXT DEFAULT '',
+			at TEXT DEFAULT '', channels TEXT DEFAULT '', enabled INTEGER DEFAULT 1)`,
+		`CREATE TABLE IF NOT EXISTS agent_sessions(
+			id TEXT PRIMARY KEY, tool TEXT DEFAULT '', name TEXT NOT NULL,
+			cmd TEXT DEFAULT '', state TEXT NOT NULL DEFAULT 'idle',
+			started_at TEXT NOT NULL, ended_at TEXT DEFAULT '',
+			tokens TEXT DEFAULT '', duration TEXT DEFAULT '')`,
+		`CREATE TABLE IF NOT EXISTS settings(
+			key TEXT PRIMARY KEY, value TEXT DEFAULT '')`,
+		`CREATE INDEX IF NOT EXISTS idx_tasks_pid ON tasks(project_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_events_time ON events(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_activity_time ON activity(created_at)`,
+	}
+	for _, q := range stmts {
+		if _, err := s.DB.Exec(q); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+	// 老库补列：加过就跳过
+	for _, c := range []struct{ table, col, def string }{
+		{"decks", "styles", "TEXT DEFAULT ''"},
+		{"decks", "deck_date", "TEXT DEFAULT ''"},
+		{"deck_revs", "snapshot", "TEXT DEFAULT ''"},
+	} {
+		s.DB.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.col + ` ` + c.def)
+	}
+	return nil
+}
+
+func NewID(prefix string) string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return prefix + "_" + hex.EncodeToString(b)
+}
+
+func (s *Store) Setting(key, def string) string {
+	var v string
+	err := s.DB.QueryRow(`SELECT value FROM settings WHERE key=?`, key).Scan(&v)
+	if err != nil {
+		return def
+	}
+	return v
+}
+
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.DB.Exec(`INSERT INTO settings(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}

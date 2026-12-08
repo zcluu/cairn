@@ -1,0 +1,107 @@
+/* ==========================================================================
+   mobile.css —— 手机端专用布局
+   只依赖 tokens.css / base.css / components.css
+   ========================================================================== */
+
+body{background:var(--bg)}
+
+.m-shell{
+  display:flex;flex-direction:column;
+  height:100vh;height:100dvh;
+  max-width:520px;margin:0 auto;
+  background:var(--bg);
+  border-left:1px solid var(--line);border-right:1px solid var(--line);
+}
+
+/* ---------------------------------------------------------------- 顶栏 */
+.m-head{
+  display:flex;align-items:center;gap:10px;
+  padding:14px 16px;background:var(--surface);
+  border-bottom:1px solid var(--line);flex:0 0 auto;
+}
+.m-head .lamp{width:9px;height:9px;flex:0 0 9px}
+.m-head-text{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.m-head-text b{font-size:13.5px;color:var(--ink);font-weight:600}
+.m-head-text span{font-size:10.5px;color:var(--faint)}
+.m-exit{
+  margin-left:auto;font-size:11.5px;color:var(--muted);
+  border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:4px 9px;background:var(--surface);
+}
+.m-exit:hover{border-color:var(--accent-line);color:var(--accent-ink)}
+
+/* ---------------------------------------------------------------- 内容 */
+.m-body{flex:1;overflow-y:auto}
+.m-pad{padding:18px 16px 24px}
+
+.m-label{font-size:10.5px;color:var(--faint);letter-spacing:.06em;text-transform:uppercase}
+.m-title{font-size:16px;font-weight:650;color:var(--ink);letter-spacing:-.02em;line-height:1.35;margin-top:3px}
+.m-sub{font-size:11.5px;color:var(--faint);margin-top:3px;line-height:1.5}
+
+/* ---------------------------------------------------------------- 遥控 */
+.m-slide{
+  margin-top:14px;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-md);padding:18px 16px;min-height:190px;
+  display:flex;flex-direction:column;
+}
+.m-slide-eyebrow{font-size:10px;color:var(--accent);letter-spacing:.08em;text-transform:uppercase}
+.m-slide-title{font-size:19px;font-weight:650;color:var(--ink);line-height:1.3;letter-spacing:-.02em;margin-top:6px}
+.m-slide-body{font-size:13px;color:var(--muted);line-height:1.6;margin-top:8px}
+.m-slide-note{margin-top:auto;padding-top:12px;font-size:11.5px;color:var(--faint)}
+
+.m-ctrl{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:16px}
+.m-btn{
+  height:56px;border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--surface);color:var(--ink);font-size:14px;font-weight:500;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.m-btn svg{width:16px;height:16px}
+.m-btn:active{background:var(--line-soft)}
+.m-btn.is-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+
+.m-meta{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  margin-top:16px;font-size:11px;color:var(--faint);
+}
+.m-dot{opacity:.5}
+
+/* ---------------------------------------------------------------- 状态 */
+.m-agent{
+  display:flex;align-items:center;gap:12px;
+  background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-md);padding:16px;
+}
+.m-lamp{width:12px;height:12px;flex:0 0 12px}
+.m-agent-state{font-size:17px;font-weight:650;color:var(--ink);letter-spacing:-.02em;line-height:1.2}
+
+.m-countdown{
+  margin-top:12px;background:var(--surface);border:1px solid var(--line);
+  border-left:3px solid var(--accent);border-radius:var(--r-md);padding:14px 16px;
+}
+.m-cd{display:flex;align-items:baseline;gap:7px;margin-top:2px}
+.m-cd b{font-size:32px;font-weight:650;color:var(--ink);letter-spacing:-.04em;line-height:1.1}
+.m-cd span{font-size:12px;color:var(--muted)}
+
+.m-list{display:flex;flex-direction:column;gap:1px;margin-top:8px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.m-item{display:flex;gap:10px;padding:12px 14px;background:var(--surface)}
+.m-item-main{min-width:0}
+.m-item-title{font-size:13px;color:var(--ink);line-height:1.45}
+.m-check{
+  width:14px;height:14px;flex:0 0 14px;margin-top:3px;
+  border:1.5px solid var(--faint);border-radius:4px;
+}
+.m-foot{margin-top:20px;text-align:center;font-size:10.5px;color:var(--faint)}
+
+/* ---------------------------------------------------------------- 底部 tab */
+.m-tabs{
+  flex:0 0 auto;display:grid;grid-template-columns:1fr 1fr;
+  background:var(--surface);border-top:1px solid var(--line);
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+}
+.m-tab{
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:7px 0;border-radius:var(--r-md);
+  font-size:10.5px;color:var(--faint);
+}
+.m-tab svg{width:18px;height:18px}
+.m-tab.is-active{color:var(--accent-ink);background:var(--accent-soft);font-weight:600}

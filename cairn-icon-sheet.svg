@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" viewBox="0 0 760 280" role="img" aria-labelledby="title">
+  <title id="title">Cairn icon size preview</title>
+  <defs>
+    <symbol id="icon" viewBox="0 0 64 64">
+      <path d="M8 10h39l13 13v27a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4Z" fill="#292B2D"/>
+      <path d="M4 44h5v6h46v-6h5v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z" fill="#1B1D1F"/>
+      <g fill="#101112">
+        <rect x="11" y="22" width="42" height="8" rx="2"/>
+        <rect x="11" y="37" width="42" height="8" rx="2"/>
+      </g>
+      <path d="M13 24h15v4H13zm0 15h31v4H13z" fill="#85898B"/>
+      <g fill="#EFEDE7">
+        <rect x="24" y="19" width="12" height="14" rx="2"/>
+        <rect x="41" y="34" width="12" height="14" rx="2"/>
+      </g>
+      <path d="M28.5 23h3v6h-3zm17 15h3v6h-3z" fill="#5B5E60"/>
+    </symbol>
+    <g id="sizes">
+      <use href="#icon" x="24" y="36" width="176" height="176"/>
+      <use href="#icon" x="208" y="92" width="64" height="64"/>
+      <use href="#icon" x="287" y="108" width="32" height="32"/>
+      <use href="#icon" x="337" y="116" width="16" height="16"/>
+      <g font-family="Segoe UI, sans-serif" font-size="12" text-anchor="middle">
+        <text x="112" y="233">176 px</text>
+        <text x="240" y="233">64 px</text>
+        <text x="303" y="233">32 px</text>
+        <text x="345" y="233">16 px</text>
+      </g>
+    </g>
+  </defs>
+  <path fill="#F1F0EC" d="M0 0h380v280H0z"/>
+  <path fill="#626568" d="M380 0h380v280H380z"/>
+  <use href="#sizes" fill="#55585A"/>
+  <use href="#sizes" x="380" fill="#F1F0EC"/>
+</svg>

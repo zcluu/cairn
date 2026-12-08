@@ -1,0 +1,46 @@
+/* ==========================================================================
+   base.css —— reset 与排版基础
+   ========================================================================== */
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+
+body{
+  margin:0;
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.72;
+  color:var(--body);
+  background:var(--bg);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow:hidden;
+}
+
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:99px;background:var(--line);background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--faint);background-clip:content-box}
+
+h1,h2,h3,h4,p,ul,ol{margin:0}
+a{color:var(--accent);text-decoration:none}
+
+button{
+  font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;
+}
+input,select,textarea{font:inherit;color:inherit}
+
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-sm)}
+
+/* 通用文字工具类 */
+.eyebrow{font-size:11px;color:var(--muted);letter-spacing:.04em}
+.small{font-size:12px}
+.muted{color:var(--muted)}
+.faint{color:var(--faint)}
+.mono{font-family:var(--mono);font-size:12px}
+.rule{height:1px;background:var(--line);border:0;margin:0}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}

@@ -1,0 +1,151 @@
+// Package model 定义前后端共用的数据结构。
+// JSON 字段名必须与 web/assets/js 里的用法完全一致。
+package model
+
+type Project struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Stage    string `json:"stage"`
+	Role     string `json:"role"`
+	Progress int    `json:"progress"`
+	Due      string `json:"due"`
+}
+
+type Task struct {
+	ID     string `json:"id"`
+	PID    string `json:"pid"`
+	Title  string `json:"title"`
+	Status string `json:"status"` // todo / doing / done
+	Due    string `json:"due"`
+	Tag    string `json:"tag"`
+	Late   bool   `json:"late"`
+}
+
+type Meeting struct {
+	ID    string   `json:"id"`
+	Date  string   `json:"date"`
+	Label string   `json:"label"`
+	Items []string `json:"items"`
+	State string   `json:"state"` // upcoming / archived
+}
+
+type Deck struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Pages int    `json:"pages"`
+	Rev   int    `json:"rev"`
+	Date  string `json:"date"`
+	Note  string `json:"note"`
+}
+
+// DeckPage 是编辑器里的一页：一整段 <section class="slide"> 的 HTML 加讲稿。
+type DeckPage struct {
+	Ord   int    `json:"ord"`
+	HTML  string `json:"html"`
+	Notes string `json:"notes"`
+}
+
+// DeckDoc 是编辑器与放映页共用的整份文档，一次读、一次写。
+type DeckDoc struct {
+	ID     string     `json:"id"`
+	Name   string     `json:"name"`
+	Date   string     `json:"date"`
+	Note   string     `json:"note"`
+	Styles string     `json:"styles"`
+	Rev    int        `json:"rev"`
+	Pages  []DeckPage `json:"pages"`
+}
+
+type Session struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Cmd    string `json:"cmd"`
+	State  string `json:"state"` // work / wait / err / done / idle
+	Dur    string `json:"dur"`
+	Tokens string `json:"tokens"`
+}
+
+type Event struct {
+	T    string `json:"t"`
+	Text string `json:"text"`
+	Cls  string `json:"cls"`
+}
+
+type File struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Size  string `json:"size"`
+	From  string `json:"from"`
+	Mount string `json:"mount"`
+	Date  string `json:"date"`
+	URL   string `json:"url"`
+}
+
+type Output struct {
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Title string `json:"title"`
+	Venue string `json:"venue"`
+	State string `json:"state"`
+	Pct   int    `json:"pct"`
+}
+
+type Rule struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Trigger string   `json:"trigger"`
+	At      string   `json:"at"`
+	Ch      []string `json:"ch"`
+	On      bool     `json:"on"`
+}
+
+type Activity struct {
+	T      string `json:"t"`
+	Type   string `json:"type"`
+	Obj    string `json:"obj"`
+	Detail string `json:"detail"`
+	From   string `json:"from"`
+}
+
+// Bootstrap 是一次性下发的全量状态，前端拿到后直接渲染。
+type Bootstrap struct {
+	Projects []Project  `json:"projects"`
+	Tasks    []Task     `json:"tasks"`
+	Meetings []Meeting  `json:"meetings"`
+	Decks    []Deck     `json:"decks"`
+	Sessions []Session  `json:"sessions"`
+	Events   []Event    `json:"events"`
+	Files    []File     `json:"files"`
+	Outputs  []Output   `json:"outputs"`
+	Rules    []Rule     `json:"rules"`
+	Activity []Activity `json:"activity"`
+	Today    string     `json:"today"`
+	Agent    string     `json:"agent"` // 汇总后的 Agent 状态
+	DataDir  string     `json:"data_dir"`
+	Remote   Remote     `json:"remote"`
+}
+
+// Remote 是手机遥控的当前状态，桌面端与手机端共用这一份。
+type Remote struct {
+	DeckID  string `json:"deck_id"`
+	Deck    string `json:"deck"`
+	Page    int    `json:"page"`
+	Pages   int    `json:"pages"`
+	Note    string `json:"note"`
+	Eyebrow string `json:"eyebrow"`
+	Title   string `json:"title"`
+	Lead    string `json:"lead"`
+}
+
+// Digest 是摘要接口的返回。
+type Digest struct {
+	Title    string    `json:"title"`
+	Sub      string    `json:"sub"`
+	Sections []Section `json:"sections"`
+}
+
+type Section struct {
+	H     string   `json:"h"`
+	Items []string `json:"items"`
+}

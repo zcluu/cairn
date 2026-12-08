@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="default" class="js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>放映 · Cairn</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/deck.css">
+<link rel="stylesheet" href="assets/css/present.css">
+<script src="assets/js/theme-boot.js"></script>
+</head>
+<body>
+
+<div class="viewer" data-viewer>
+  <header class="deck-header">
+    <div class="present-brand">
+      <span class="present-name" data-name>演示</span>
+      <span class="present-meta" data-meta></span>
+    </div>
+    <div class="deck-tools">
+      <button type="button" class="btn is-mini is-ghost" data-overview>总览 <kbd>O</kbd></button>
+      <button type="button" class="btn is-mini is-ghost" data-notes-toggle>讲稿 <kbd>N</kbd></button>
+      <button type="button" class="btn is-mini is-ghost" data-full>全屏 <kbd>F</kbd></button>
+      <a class="btn is-mini is-ghost" href="/decks">退出</a>
+    </div>
+  </header>
+
+  <div class="deck-body" data-body>
+    <div class="present-empty" data-empty hidden>加载中…</div>
+  </div>
+
+  <footer class="deck-footer">
+    <div class="pager">
+      <button type="button" class="btn is-mini" data-pager="prev">上一页</button>
+      <button type="button" class="pager-count" data-count title="跳页">1 / 1</button>
+      <button type="button" class="btn is-mini" data-pager="next">下一页</button>
+    </div>
+    <div class="present-progress"><i data-progress></i></div>
+    <span class="scroll-cue" data-cue>↓ 本页还有内容</span>
+  </footer>
+
+  <div class="notes-bar" data-notes-bar hidden>
+    <span class="notes-label">讲稿</span>
+    <p class="notes-text" data-notes-text></p>
+  </div>
+</div>
+
+<div class="overview" data-overview-panel hidden>
+  <div class="overview-head">
+    <span class="overview-title" data-overview-title>总览</span>
+    <span class="small faint" data-overview-hint>点一页跳过去 · Esc 关闭</span>
+    <div class="spacer"></div>
+    <button type="button" class="btn is-mini" data-overview-close>关闭</button>
+  </div>
+  <div class="overview-grid" data-overview-grid></div>
+</div>
+
+<div class="toast" data-toast></div>
+
+<script src="assets/js/util.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/present.js"></script>
+</body>
+</html>

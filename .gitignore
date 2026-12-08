@@ -1,0 +1,17 @@
+# 构建产物
+/dist/
+/target/
+/desktop/src-tauri/target/
+/desktop/src-tauri/binaries/
+/desktop/src-tauri/gen/schemas/
+*.exe
+
+# 运行时数据
+/data/
+/tmpdata/
+/.tmp/
+*.db
+*.db-wal
+*.db-shm
+token.txt
+config.json

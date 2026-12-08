@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cairn Overlay</title>
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<div class="lamp-card" data-tauri-drag-region>
+  <div class="head" data-tauri-drag-region>
+    <span class="lamp" id="lamp" data-tauri-drag-region></span>
+    <span class="brand" data-tauri-drag-region>Cairn</span>
+    <span class="active" id="active" data-tauri-drag-region></span>
+    <button class="open" id="cfg" title="Settings" aria-label="Settings">⚙</button>
+    <button class="open" id="open" title="Open dashboard" aria-label="Open dashboard">↗</button>
+  </div>
+
+  <ul class="sessions" id="sessions" data-tauri-drag-region></ul>
+
+  <div class="foot" data-tauri-drag-region>
+    <span id="foot-left" data-tauri-drag-region>OFFLINE</span>
+  </div>
+</div>
+
+<script src="overlay.js"></script>
+</body>
+</html>

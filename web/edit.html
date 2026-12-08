@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="default">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>编辑演示 · Cairn</title>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+<link rel="stylesheet" href="assets/css/edit.css">
+<script src="assets/js/theme-boot.js"></script>
+</head>
+<body class="is-edit">
+
+<header class="edit-bar">
+  <div class="edit-brand">
+    <a class="back" href="/decks" title="返回演示列表">← 演示</a>
+    <input class="edit-title" data-title placeholder="未命名演示文稿" spellcheck="false">
+    <input class="edit-date" type="date" data-date title="汇报日期">
+  </div>
+  <div class="app-actions">
+    <span class="edit-state" data-state>已保存</span>
+    <button type="button" class="btn is-mini" data-act="undo" title="撤销 Ctrl+Z">撤销</button>
+    <button type="button" class="btn is-mini" data-act="redo" title="重做 Ctrl+Shift+Z">重做</button>
+    <a class="btn" data-preview target="_blank" rel="noopener" hidden>放映</a>
+    <button type="button" class="btn is-primary" data-act="save">保存</button>
+  </div>
+</header>
+
+<main class="edit-wrap">
+
+  <aside class="edit-rail">
+    <div class="rail-head">
+      <div class="rail-tabs">
+        <button type="button" class="rail-tab is-on" data-rail="list">页面</button>
+        <button type="button" class="rail-tab" data-rail="outline">大纲</button>
+      </div>
+      <span data-count>0</span>
+    </div>
+    <div class="rail-list" data-list></div>
+    <div class="rail-outline" data-outline hidden></div>
+    <div class="rail-foot">
+      <button type="button" class="btn is-block" data-act="add">+ 新页</button>
+    </div>
+  </aside>
+
+  <section class="edit-canvas" data-canvas>
+    <div class="edit-stage" data-stage>
+      <iframe class="edit-frame" data-frame title="编辑区"></iframe>
+      <div class="blk-tools" data-tools hidden>
+        <button type="button" data-blk="up" title="上移">↑</button>
+        <button type="button" data-blk="down" title="下移">↓</button>
+        <button type="button" data-blk="dup" title="复制">⧉</button>
+        <button type="button" data-blk="del" title="删除">✕</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="edit-side">
+    <section class="side-sec" data-prop hidden>
+      <h3 data-prop-label aria-live="polite">文字</h3>
+      <div class="side-row">
+        <select class="side-size" data-size aria-label="字号">
+          <option value="">默认</option>
+          <option value="12px">12</option>
+          <option value="13px">13</option>
+          <option value="14px">14</option>
+          <option value="15px">15</option>
+          <option value="16px">16</option>
+          <option value="18px">18</option>
+          <option value="20px">20</option>
+          <option value="24px">24</option>
+          <option value="28px">28</option>
+          <option value="32px">32</option>
+        </select>
+        <button type="button" class="btn is-mini" data-bold>加粗</button>
+      </div>
+    </section>
+
+    <section class="side-sec" data-struct hidden>
+      <h3 data-struct-label aria-live="polite">表格</h3>
+      <div class="side-row" data-struct-acts></div>
+    </section>
+
+    <section class="side-sec">
+      <h3>插入</h3>
+      <div class="ins" data-insert>
+        <button type="button" data-ins="h2">标题</button>
+        <button type="button" data-ins="p">正文</button>
+        <button type="button" data-ins="ul">要点</button>
+        <button type="button" data-ins="split">两栏</button>
+        <button type="button" data-ins="cards">卡片组</button>
+        <button type="button" data-ins="metrics">指标</button>
+        <button type="button" data-ins="steps">步骤</button>
+        <button type="button" data-ins="timeline">时间线</button>
+        <button type="button" data-ins="table">表格</button>
+        <button type="button" data-ins="quote">引用</button>
+        <button type="button" data-ins="callout">提示框</button>
+        <button type="button" data-ins="takeaway">结论条</button>
+        <button type="button" data-ins="code">代码</button>
+        <button type="button" data-ins="image">图片</button>
+      </div>
+    </section>
+
+    <section class="side-sec">
+      <h3>本页</h3>
+      <textarea class="side-notes" data-notes rows="4" placeholder="讲稿"></textarea>
+      <div class="side-row">
+        <button type="button" class="btn is-mini" data-act="up">上移</button>
+        <button type="button" class="btn is-mini" data-act="down">下移</button>
+        <button type="button" class="btn is-mini" data-act="dup">复制</button>
+        <button type="button" class="btn is-mini is-danger" data-act="del">删除</button>
+      </div>
+    </section>
+
+    <details class="side-sec" data-style-sec hidden>
+      <summary>自定义样式</summary>
+      <textarea class="side-css" data-styles spellcheck="false" rows="8"></textarea>
+    </details>
+
+    <p class="side-foot">Ctrl+S 保存 · 直接点文字就能改</p>
+  </aside>
+
+</main>
+
+<input type="file" accept="image/*" hidden data-image>
+
+<div class="sk-modal" data-sk-modal hidden>
+  <div class="sk-mask" data-sk-close></div>
+  <div class="sk-card">
+    <h2>选个骨架</h2>
+    <p class="sk-sub">按结构填内容，比空白页快</p>
+    <div class="sk-grid" data-sk-grid></div>
+    <button type="button" class="btn is-block" data-sk-blank>从空白页开始</button>
+  </div>
+</div>
+
+<div class="toast" data-toast></div>
+
+<script src="assets/js/util.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/edit.js"></script>
+</body>
+</html>

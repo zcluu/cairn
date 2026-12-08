@@ -1,0 +1,614 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"researchd/internal/model"
+)
+
+// ---------------------------------------------------------------- 读取
+
+func (s *Store) Bootstrap() (*model.Bootstrap, error) {
+	b := &model.Bootstrap{Today: Today()}
+	var err error
+	if b.Projects, err = s.Projects(); err != nil {
+		return nil, err
+	}
+	if b.Tasks, err = s.Tasks(); err != nil {
+		return nil, err
+	}
+	if b.Meetings, err = s.Meetings(); err != nil {
+		return nil, err
+	}
+	if b.Decks, err = s.Decks(); err != nil {
+		return nil, err
+	}
+	if b.Sessions, err = s.Sessions(); err != nil {
+		return nil, err
+	}
+	if b.Events, err = s.Events(20); err != nil {
+		return nil, err
+	}
+	if b.Files, err = s.Files(); err != nil {
+		return nil, err
+	}
+	if b.Outputs, err = s.Outputs(); err != nil {
+		return nil, err
+	}
+	if b.Rules, err = s.Rules(); err != nil {
+		return nil, err
+	}
+	if b.Activity, err = s.Activity(50); err != nil {
+		return nil, err
+	}
+	b.Agent = agentState(b.Sessions)
+	b.Remote = s.Remote()
+	return b, nil
+}
+
+// Remote 读取遥控状态；deck 失效时回落到最近更新的那份。
+func (s *Store) Remote() model.Remote {
+	var r model.Remote
+	r.DeckID = s.Setting("remote_deck", "")
+	if err := s.DB.QueryRow(`SELECT name FROM decks WHERE id=?`, r.DeckID).Scan(&r.Deck); err != nil {
+		r.DeckID, r.Deck = "", ""
+	}
+	if r.DeckID == "" {
+		var id, name, note string
+		if err := s.DB.QueryRow(`SELECT id,name,COALESCE(note,'') FROM decks ORDER BY updated_at DESC LIMIT 1`).
+			Scan(&id, &name, &note); err == nil {
+			r.DeckID, r.Deck, r.Note = id, name, note
+		}
+	}
+	if r.DeckID != "" {
+		var note string
+		s.DB.QueryRow(`SELECT COALESCE(note,'') FROM decks WHERE id=?`, r.DeckID).Scan(&note)
+		r.Note = note
+		s.DB.QueryRow(`SELECT COUNT(*) FROM deck_pages WHERE deck_id=?`, r.DeckID).Scan(&r.Pages)
+	}
+	if r.Pages < 1 {
+		r.Pages = 1
+	}
+	fmt.Sscanf(s.Setting("remote_page", "1"), "%d", &r.Page)
+	if r.Page < 1 {
+		r.Page = 1
+	}
+	if r.Page > r.Pages {
+		r.Page = r.Pages
+	}
+	// 当前页的标题与导语，手机端预览直接用，不用再拉一次页面
+	var html string
+	if err := s.DB.QueryRow(`SELECT html FROM deck_pages WHERE deck_id=? AND ord=?`, r.DeckID, r.Page).
+		Scan(&html); err == nil {
+		r.Eyebrow = tagText(html, "eyebrow")
+		r.Title = h1Text(html)
+		r.Lead = tagText(html, "lead")
+	}
+	return r
+}
+
+var (
+	reClass = regexp.MustCompile(`(?is)<([a-z0-9]+)[^>]*class="([^"]*)"[^>]*>(.*?)</[a-z0-9]+>`)
+	reH1    = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
+)
+
+// tagText 从页面 HTML 里抠出带指定 class 的元素的纯文本。
+func tagText(html, class string) string {
+	for _, m := range reClass.FindAllStringSubmatch(html, -1) {
+		if strings.Contains(m[2], class) {
+			return strings.TrimSpace(stripTags(m[3]))
+		}
+	}
+	return ""
+}
+
+func h1Text(html string) string {
+	if m := reH1.FindStringSubmatch(html); len(m) > 1 {
+		return strings.TrimSpace(stripTags(m[1]))
+	}
+	return ""
+}
+
+func stripTags(s string) string {
+	var b strings.Builder
+	depth := 0
+	for _, c := range s {
+		switch c {
+		case '<':
+			depth++
+		case '>':
+			if depth > 0 {
+				depth--
+			}
+		default:
+			if depth == 0 {
+				b.WriteRune(c)
+			}
+		}
+	}
+	return b.String()
+}
+
+// SetRemote 处理上一页/下一页/跳页，越界就夹住，返回最新状态。
+func (s *Store) SetRemote(action string, page int, deckID string) (model.Remote, error) {
+	r := s.Remote()
+	switch action {
+	case "next":
+		r.Page++
+	case "prev":
+		r.Page--
+	case "goto":
+		r.Page = page
+	case "open":
+		// 放映页打开某份 deck：换 deck 并回到第一页
+		if deckID != "" {
+			r.DeckID = deckID
+		}
+		if page > 0 {
+			r.Page = page
+		} else {
+			r.Page = 1
+		}
+	}
+	if err := s.SetSetting("remote_deck", r.DeckID); err != nil {
+		return r, err
+	}
+	// 换 deck 之后页数变了，重新取一次上限
+	var pages int
+	s.DB.QueryRow(`SELECT COUNT(*) FROM deck_pages WHERE deck_id=?`, r.DeckID).Scan(&pages)
+	if pages < 1 {
+		pages = 1
+	}
+	if r.Page < 1 {
+		r.Page = 1
+	}
+	if r.Page > pages {
+		r.Page = pages
+	}
+	if err := s.SetSetting("remote_page", fmt.Sprintf("%d", r.Page)); err != nil {
+		return r, err
+	}
+	return s.Remote(), nil
+}
+
+func agentState(list []model.Session) string {
+	rank := map[string]int{"work": 4, "wait": 3, "err": 2, "done": 1, "idle": 0}
+	best := "idle"
+	for _, s := range list {
+		if rank[s.State] > rank[best] {
+			best = s.State
+		}
+	}
+	return best
+}
+
+func (s *Store) Projects() ([]model.Project, error) {
+	rows, err := s.DB.Query(`SELECT id,name,stage,role,progress,due FROM projects ORDER BY due`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Project{}
+	for rows.Next() {
+		var p model.Project
+		if err := rows.Scan(&p.ID, &p.Name, &p.Stage, &p.Role, &p.Progress, &p.Due); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Tasks() ([]model.Task, error) {
+	rows, err := s.DB.Query(`SELECT id,project_id,title,status,due,tag FROM tasks ORDER BY status, due`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	today := Today()
+	out := []model.Task{}
+	for rows.Next() {
+		var t model.Task
+		if err := rows.Scan(&t.ID, &t.PID, &t.Title, &t.Status, &t.Due, &t.Tag); err != nil {
+			return nil, err
+		}
+		t.Late = t.Status != "done" && t.Due != "" && t.Due < today
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Meetings() ([]model.Meeting, error) {
+	rows, err := s.DB.Query(`SELECT id,label,at,state FROM periods ORDER BY at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	today := Today()
+	out := []model.Meeting{}
+	for rows.Next() {
+		var m model.Meeting
+		if err := rows.Scan(&m.ID, &m.Label, &m.Date, &m.State); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if m.Date >= today {
+			m.State = "upcoming"
+		} else {
+			m.State = "archived"
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	// 先关掉游标再查子项：连接池只有一个连接，嵌套查询会死锁
+	rows.Close()
+
+	for i := range out {
+		out[i].Items = s.periodItems(out[i].ID)
+	}
+	return out, nil
+}
+
+func (s *Store) periodItems(periodID string) []string {
+	var decks, logs, files int
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM decks WHERE period_id=?`, periodID).Scan(&decks)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM files WHERE period_id=? AND kind='md'`, periodID).Scan(&logs)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM files WHERE period_id=? AND kind<>'md'`, periodID).Scan(&files)
+
+	items := []string{}
+	if decks > 0 {
+		items = append(items, fmt.Sprintf("deck %d 份", decks))
+	}
+	if logs > 0 {
+		items = append(items, fmt.Sprintf("日志 %d 篇", logs))
+	}
+	if files > 0 {
+		items = append(items, fmt.Sprintf("附件 %d 个", files))
+	}
+	return items
+}
+
+func (s *Store) Decks() ([]model.Deck, error) {
+	rows, err := s.DB.Query(`SELECT id,name,pages,rev,COALESCE(note,''),
+		COALESCE(deck_date,''), updated_at FROM decks ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Deck{}
+	for rows.Next() {
+		var d model.Deck
+		var deckDate, upd string
+		if err := rows.Scan(&d.ID, &d.Name, &d.Pages, &d.Rev, &d.Note, &deckDate, &upd); err != nil {
+			return nil, err
+		}
+		// 汇报日期优先，没填就用最后更新时间
+		d.Date = deckDate
+		if d.Date == "" {
+			if t, err := time.Parse(time.RFC3339, upd); err == nil {
+				d.Date = t.In(CST).Format("2006-01-02")
+			}
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Sessions() ([]model.Session, error) {
+	rows, err := s.DB.Query(`SELECT id,tool,name,cmd,state,tokens,duration FROM agent_sessions
+		ORDER BY CASE state WHEN 'work' THEN 0 WHEN 'wait' THEN 1 WHEN 'err' THEN 2 ELSE 3 END, started_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Session{}
+	for rows.Next() {
+		var x model.Session
+		var tool string
+		if err := rows.Scan(&x.ID, &tool, &x.Name, &x.Cmd, &x.State, &x.Tokens, &x.Dur); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Events(limit int) ([]model.Event, error) {
+	rows, err := s.DB.Query(`SELECT text,cls,created_at FROM events ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Event{}
+	for rows.Next() {
+		var e model.Event
+		var at string
+		if err := rows.Scan(&e.Text, &e.Cls, &at); err != nil {
+			return nil, err
+		}
+		e.T = relTime(at)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Files() ([]model.File, error) {
+	rows, err := s.DB.Query(`SELECT id,name,kind,size,mount,source,created_at FROM files ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.File{}
+	for rows.Next() {
+		var f model.File
+		var at string
+		if err := rows.Scan(&f.ID, &f.Name, &f.Kind, &f.Size, &f.Mount, &f.From, &at); err != nil {
+			return nil, err
+		}
+		f.Date = relTime(at)
+		f.URL = "/api/files/" + f.ID
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Outputs() ([]model.Output, error) {
+	rows, err := s.DB.Query(`SELECT id,kind,title,venue,state,pct FROM outputs`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Output{}
+	for rows.Next() {
+		var o model.Output
+		if err := rows.Scan(&o.ID, &o.Type, &o.Title, &o.Venue, &o.State, &o.Pct); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Rules() ([]model.Rule, error) {
+	rows, err := s.DB.Query(`SELECT id,name,trigger,at,channels,enabled FROM notify_rules`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Rule{}
+	for rows.Next() {
+		var r model.Rule
+		var ch string
+		var on int
+		if err := rows.Scan(&r.ID, &r.Name, &r.Trigger, &r.At, &ch, &on); err != nil {
+			return nil, err
+		}
+		r.Ch = splitCSV(ch)
+		r.On = on == 1
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Activity(limit int) ([]model.Activity, error) {
+	rows, err := s.DB.Query(`SELECT kind,obj,detail,source,created_at FROM activity ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Activity{}
+	for rows.Next() {
+		var a model.Activity
+		var at string
+		if err := rows.Scan(&a.Type, &a.Obj, &a.Detail, &a.From, &at); err != nil {
+			return nil, err
+		}
+		a.T = relTime(at)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------- 写入
+
+func (s *Store) ToggleTask(id string) (string, string, error) {
+	var status, title string
+	if err := s.DB.QueryRow(`SELECT status,title FROM tasks WHERE id=?`, id).Scan(&status, &title); err != nil {
+		return "", "", err
+	}
+	next := "done"
+	if status == "done" {
+		next = "todo"
+	}
+	_, err := s.DB.Exec(`UPDATE tasks SET status=?, updated_at=? WHERE id=?`,
+		next, Now().Format(time.RFC3339), id)
+	return next, title, err
+}
+
+func (s *Store) SetTaskStatus(id, status string) error {
+	_, err := s.DB.Exec(`UPDATE tasks SET status=?, updated_at=? WHERE id=?`,
+		status, Now().Format(time.RFC3339), id)
+	return err
+}
+
+// TaskTitle 用于活动日志：拿不到标题时退回 id。
+func (s *Store) TaskTitle(id string) string {
+	var title string
+	if err := s.DB.QueryRow(`SELECT title FROM tasks WHERE id=?`, id).Scan(&title); err != nil {
+		return id
+	}
+	return title
+}
+
+// DeckName 用于活动日志：拿不到名称时退回 id。
+func (s *Store) DeckName(id string) string {
+	var name string
+	if err := s.DB.QueryRow(`SELECT name FROM decks WHERE id=?`, id).Scan(&name); err != nil {
+		return id
+	}
+	return name
+}
+
+func (s *Store) CreateTask(pid, title, due, tag string) (*model.Task, error) {
+	id := NewID("t")
+	now := Now().Format(time.RFC3339)
+	if due == "" {
+		due = Today()
+	}
+	if tag == "" {
+		tag = "其他"
+	}
+	_, err := s.DB.Exec(`INSERT INTO tasks(id,project_id,title,status,due,tag,created_at,updated_at)
+		VALUES(?,?,?,'todo',?,?,?,?)`, id, pid, title, due, tag, now, now)
+	if err != nil {
+		return nil, err
+	}
+	return &model.Task{ID: id, PID: pid, Title: title, Status: "todo", Due: due, Tag: tag}, nil
+}
+
+func (s *Store) CreateProject(name, stage, role, due string) (*model.Project, error) {
+	id := NewID("p")
+	if stage == "" {
+		stage = "调研"
+	}
+	if role == "" {
+		role = "主研"
+	}
+	_, err := s.DB.Exec(`INSERT INTO projects(id,name,stage,role,progress,due,created_at)
+		VALUES(?,?,?,?,0,?,?)`, id, name, stage, role, due, Now().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	return &model.Project{ID: id, Name: name, Stage: stage, Role: role, Due: due}, nil
+}
+
+func (s *Store) CreateDeck(pid, name string) (*model.Deck, error) {
+	id := NewID("d")
+	now := Now().Format(time.RFC3339)
+	_, err := s.DB.Exec(`INSERT INTO decks(id,project_id,name,pages,rev,note,created_at,updated_at)
+		VALUES(?,?,?,0,1,'',?,?)`, id, pid, name, now, now)
+	if err != nil {
+		return nil, err
+	}
+	return &model.Deck{ID: id, Name: name, Pages: 0, Rev: 1}, nil
+}
+
+func (s *Store) AddDeckPage(deckID, html, notes string) error {
+	var ord int
+	if err := s.DB.QueryRow(`SELECT COALESCE(MAX(ord),0)+1 FROM deck_pages WHERE deck_id=?`, deckID).Scan(&ord); err != nil {
+		return err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO deck_pages(deck_id,ord,html,notes) VALUES(?,?,?,?)`,
+		deckID, ord, html, notes); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE decks SET pages=(SELECT COUNT(*) FROM deck_pages WHERE deck_id=?),
+		rev=rev+1, updated_at=? WHERE id=?`, deckID, Now().Format(time.RFC3339), deckID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ToggleRule(id string) (bool, error) {
+	var on int
+	if err := s.DB.QueryRow(`SELECT enabled FROM notify_rules WHERE id=?`, id).Scan(&on); err != nil {
+		return false, err
+	}
+	next := 0
+	if on == 0 {
+		next = 1
+	}
+	_, err := s.DB.Exec(`UPDATE notify_rules SET enabled=? WHERE id=?`, next, id)
+	return next == 1, err
+}
+
+func (s *Store) AddEvent(kind, ref, text, actor, cls string) error {
+	_, err := s.DB.Exec(`INSERT INTO events(kind,ref,text,actor,cls,created_at) VALUES(?,?,?,?,?,?)`,
+		kind, ref, text, actor, cls, Now().Format(time.RFC3339))
+	return err
+}
+
+func (s *Store) AddActivity(kind, obj, detail, source string) error {
+	_, err := s.DB.Exec(`INSERT INTO activity(kind,obj,detail,source,created_at) VALUES(?,?,?,?,?)`,
+		kind, obj, detail, source, Now().Format(time.RFC3339))
+	return err
+}
+
+// UpsertSession 供 hook 调用：同一个 name 视为同一会话。
+func (s *Store) UpsertSession(tool, name, cmd, state, tokens string) (*model.Session, error) {
+	now := Now().Format(time.RFC3339)
+	var id string
+	err := s.DB.QueryRow(`SELECT id FROM agent_sessions WHERE name=?`, name).Scan(&id)
+	if err == sql.ErrNoRows {
+		id = NewID("s")
+		_, err = s.DB.Exec(`INSERT INTO agent_sessions(id,tool,name,cmd,state,started_at,tokens,duration)
+			VALUES(?,?,?,?,?,?,?,'')`, id, tool, name, cmd, state, now, tokens)
+	} else if err == nil {
+		// ended_at 一律写当前时间：
+		// 终态时它是完成时间，活跃时它是心跳——浮窗靠它判断这条会话还活着没有。
+		end := now
+		_, err = s.DB.Exec(`UPDATE agent_sessions SET state=?, ended_at=?, tokens=? WHERE id=?`,
+			state, end, tokens, id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &model.Session{ID: id, Name: name, Cmd: cmd, State: state, Tokens: tokens}, nil
+}
+
+func (s *Store) AddFile(f model.File, bytes int64, sha, path, periodID string) (string, error) {
+	id := NewID("f")
+	_, err := s.DB.Exec(`INSERT INTO files(id,name,kind,size,bytes,sha,mount,source,period_id,path,created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		id, f.Name, f.Kind, humanSize(bytes), bytes, sha, f.Mount, f.From, periodID, path,
+		Now().Format(time.RFC3339))
+	return id, err
+}
+
+func (s *Store) FilePath(id string) (name, path string, err error) {
+	err = s.DB.QueryRow(`SELECT name,path FROM files WHERE id=?`, id).Scan(&name, &path)
+	return
+}
+
+func (s *Store) DeckPages(deckID string) ([]map[string]any, error) {
+	rows, err := s.DB.Query(`SELECT ord,html,notes FROM deck_pages WHERE deck_id=? ORDER BY ord`, deckID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var ord int
+		var html, notes string
+		if err := rows.Scan(&ord, &html, &notes); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{"ord": ord, "html": html, "notes": notes})
+	}
+	return out, rows.Err()
+}
+
+func splitCSV(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return []string{}
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
