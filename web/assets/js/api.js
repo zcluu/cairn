@@ -32,15 +32,53 @@ RD.api = (function(){
     });
   }
 
+  /* ------------------------------------------------------------ 系统提醒 */
+  let seenStates = null;
+  const notedAt = new Map();
+
+  function notifySession(s){
+    if (window.__TAURI__ || window.__TAURI_INTERNALS__) return; // 桌面端由外壳发系统通知
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const now = Date.now();
+    if (s.state === 'wait' && now - (notedAt.get(s.id) || 0) < 30000) return;
+    notedAt.set(s.id, now);
+    const what = s.state === 'wait' ? '等待确认' : '出错';
+    const n = new Notification('Cairn · ' + (s.tool || 'agent'), {
+      body: (s.name || '') + ' · ' + what,
+      tag: 'cairn-' + s.id
+    });
+    n.onclick = function(){ window.focus(); n.close(); };
+  }
+
+  function askNotify(){
+    if (window.__TAURI__ || window.__TAURI_INTERNALS__) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'default') return;
+    if (location.pathname === '/mobile') return;
+    Notification.requestPermission();
+  }
+
+  if (typeof document !== 'undefined'){
+    document.addEventListener('pointerdown', askNotify, {once:true});
+  }
+
   /* ------------------------------------------------------------ 全量加载 */
   async function load(){
     const b = await req('/api/bootstrap');
+
+    const sessions = b.sessions || [];
+    if (seenStates){
+      sessions.forEach(s => {
+        const was = seenStates.get(s.id);
+        if (was && was !== s.state && (s.state === 'wait' || s.state === 'err')) notifySession(s);
+      });
+    }
+    seenStates = new Map(sessions.map(s => [s.id, s.state]));
 
     RD.data.PROJECTS     = b.projects  || [];
     RD.data.TASKS        = b.tasks     || [];
     RD.data.MEETINGS     = b.meetings  || [];
     RD.data.DECKS        = b.decks     || [];
-    RD.data.SESSIONS     = b.sessions  || [];
+    RD.data.SESSIONS     = sessions;
     RD.data.EVENTS       = b.events    || [];
     RD.data.FILES        = b.files     || [];
     RD.data.OUTPUTS      = b.outputs   || [];
