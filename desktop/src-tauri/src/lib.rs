@@ -201,53 +201,42 @@ fn start_local(st: &AppState) -> String {
     url
 }
 
-/// 主窗口地址：带 shell=desktop，本地入口再带令牌自动登录。
-fn main_url(app: &AppHandle, base: &str) -> String {
-    let st = app.state::<AppState>();
-    let cfg = st.cfg.lock().unwrap().clone();
-
-    let mut q = String::from("shell=desktop");
-
-    // 两个入口都自动带令牌，网页端才不用手输
-    let token = live_token(&st.root, &cfg);
-    if !token.is_empty() {
-        q.push_str("&key=");
-        q.push_str(&token);
-    }
-    format!("{}{}{}", base, if base.contains('?') { "&" } else { "?" }, q)
-}
-
-/// 打开看板：同一台主机就只显示已有窗口，换入口才重建。
-fn open_main(app: &AppHandle, base: &str) {
-    let full = main_url(app, base);
-
+/// 打开看板：页面是本地打包的，入口（本地 / 远程）只决定接口地址。
+/// 窗口已经开着就只唤到前面，换入口由页面收到事件后自己刷新。
+fn open_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let same = match (w.url(), full.parse::<tauri::Url>()) {
-            (Ok(cur), Ok(new)) => {
-                cur.scheme() == new.scheme()
-                    && cur.host_str() == new.host_str()
-                    && cur.port() == new.port()
-            }
-            _ => false,
-        };
-        if same {
-            let _ = w.show();
-            let _ = w.set_focus();
-            return;
-        }
-        let _ = w.destroy();
-        std::thread::sleep(Duration::from_millis(120));
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
     }
 
-    let parsed = match full.parse() {
-        Ok(u) => u,
-        Err(_) => return,
-    };
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(parsed))
+    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Cairn")
         .inner_size(1440.0, 940.0)
         .min_inner_size(1000.0, 680.0)
         .build();
+}
+
+/// 页面启动时问一次：接口地址、令牌、当前入口。
+#[derive(Serialize)]
+struct BootInfo {
+    api: String,
+    key: String,
+    mode: String,
+}
+
+#[tauri::command]
+fn boot_info(app: AppHandle) -> BootInfo {
+    let st = app.state::<AppState>();
+    let cfg = st.cfg.lock().unwrap().clone();
+    let key = live_token(&st.root, &cfg);
+    let api = st.base.lock().unwrap().clone();
+    BootInfo {
+        api,
+        key,
+        mode: cfg.mode,
+    }
 }
 
 fn apply_mode(app: &AppHandle, mode: &str) {
@@ -273,7 +262,12 @@ fn apply_mode(app: &AppHandle, mode: &str) {
     };
 
     *st.base.lock().unwrap() = base.clone();
-    open_main(app, &base);
+    open_main(app);
+
+    // 窗口已经开着：让它重新问一次入口，页面自己刷新
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.emit("boot-changed", base);
+    }
 }
 
 /// 贴着主屏右下角，留出任务栏的位置（和原项目一致）
@@ -308,7 +302,7 @@ fn open_settings(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("desktop/settings.html".into()))
         .title("设置")
         .inner_size(520.0, 560.0)
         .resizable(false)
@@ -358,11 +352,6 @@ fn close_settings(app: AppHandle) {
 }
 
 #[tauri::command]
-fn current_base(state: tauri::State<'_, AppState>) -> String {
-    state.base.lock().unwrap().clone()
-}
-
-#[tauri::command]
 fn get_config(state: tauri::State<'_, AppState>) -> Config {
     state.cfg.lock().unwrap().clone()
 }
@@ -374,8 +363,7 @@ fn set_mode(app: AppHandle, mode: String) {
 
 #[tauri::command]
 fn open_dashboard(app: AppHandle) {
-    let base = app.state::<AppState>().base.lock().unwrap().clone();
-    open_main(&app, &base);
+    open_main(&app);
 }
 
 #[tauri::command]
@@ -411,7 +399,7 @@ pub fn run() {
             None,
         ))
         .invoke_handler(tauri::generate_handler![
-            current_base,
+            boot_info,
             get_config,
             set_mode,
             open_dashboard,
@@ -445,13 +433,13 @@ pub fn run() {
                 start_local(&handle.state::<AppState>())
             };
             *handle.state::<AppState>().base.lock().unwrap() = base.clone();
-            open_main(&handle, &base);
+            open_main(&handle);
 
             // 2) 浮窗：无边框透明置顶，不占任务栏
             let overlay = WebviewWindowBuilder::new(
                 &handle,
                 "overlay",
-                WebviewUrl::App("overlay.html".into()),
+                WebviewUrl::App("desktop/overlay.html".into()),
             )
             .title("Cairn")
             .inner_size(300.0, 300.0)
@@ -520,8 +508,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => {
-                        let base = app.state::<AppState>().base.lock().unwrap().clone();
-                        open_main(app, &base);
+                        open_main(app);
                     }
                     "overlay" => {
                         if let Some(w) = app.get_webview_window("overlay") {
@@ -559,9 +546,7 @@ pub fn run() {
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
-                        let app = tray.app_handle();
-                        let base = app.state::<AppState>().base.lock().unwrap().clone();
-                        open_main(app, &base);
+                        open_main(tray.app_handle());
                     }
                 })
                 .build(&handle)?;

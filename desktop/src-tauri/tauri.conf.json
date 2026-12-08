@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.cairn.desktop",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../../web"
   },
   "app": {
     "withGlobalTauri": true,

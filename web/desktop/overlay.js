@@ -40,9 +40,9 @@
     var controller = new AbortController();
     async function showQuote() {
       try {
-        var base = await invoke("current_base");
-        if (!base) return;
-        var response = await fetch(base + "/assets/idle-quotes.txt", { cache: "no-store", credentials: "omit", signal: controller.signal });
+        var boot = await invoke("boot_info");
+        if (!boot || !boot.api) return;
+        var response = await fetch(boot.api + "/assets/idle-quotes.txt", { cache: "no-store", credentials: "omit", signal: controller.signal });
         if (!response.ok || !/^text\/plain\b/i.test(response.headers.get("Content-Type") || "")) return;
         var lines = (await response.text()).split(/\r?\n/).map(function (line) {
           return line.trim();
@@ -179,9 +179,10 @@
 
   // 兜底：万一事件没到，主动取一次
   setTimeout(function () {
-    invoke("current_base").then(function (base) {
-      if (!base) return;
-      return fetch(base + "/api/agent/live", { cache: "no-store" })
+    invoke("boot_info").then(function (boot) {
+      if (!boot || !boot.api) return;
+      var q = boot.key ? "?key=" + encodeURIComponent(boot.key) : "";
+      return fetch(boot.api + "/api/agent/live" + q, { cache: "no-store" })
         .then(function (r) { return r.json(); })
         .then(paint);
     }).catch(function () {});
