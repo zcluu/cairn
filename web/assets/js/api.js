@@ -1,15 +1,61 @@
 /* ==========================================================================
    api.js —— 后端接口封装 + 启动流程
    页面不再自带数据，统一走 /api/bootstrap。
+   桌面壳里页面是本地的，只有接口走远端；base 和令牌由壳在启动时注入，
+   网页端保持同源，行为和以前一样。
    ========================================================================== */
 
 window.RD = window.RD || {};
 
 RD.api = (function(){
 
+  let base = '';       // 接口前缀，桌面壳注入；网页端为空表示同源
+  let token = '';      // 桌面壳的令牌，网页端走 Cookie
+  let mode = 'web';    // local / remote / web
+  let desktop = false;
+  let ready = null;
+
+  /* 壳启动时把当前入口交给页面：{api, key, mode} */
+  function init(){
+    if (ready) return ready;
+    ready = (async function(){
+      const T = window.__TAURI__;
+      if (T && T.core && T.core.invoke){
+        desktop = true;
+        try {
+          const b = await T.core.invoke('boot_info');
+          base = (b.api || '').replace(/\/+$/, '');
+          token = b.key || '';
+          mode = b.mode || 'local';
+        } catch(e){}
+        try { localStorage.setItem('rd-shell', 'desktop'); } catch(e){}
+        watchLinks();
+      }
+      return {base, token, mode, desktop};
+    })();
+    return ready;
+  }
+
+  function isDesktop(){
+    return desktop || !!window.__TAURI__ ||
+      (function(){ try { return localStorage.getItem('rd-shell') === 'desktop'; } catch(e){ return false; } })();
+  }
+
+  function info(){ return {base, token, mode, desktop: isDesktop()}; }
+
+  function authHeaders(extra){
+    const h = Object.assign({}, extra || {});
+    if (token) h['Authorization'] = 'Bearer ' + token;
+    return h;
+  }
+
   async function req(url, opts){
-    const res = await fetch(url, Object.assign({credentials:'same-origin'}, opts));
+    await init();
+    const o = Object.assign({credentials: base ? 'omit' : 'same-origin'}, opts);
+    o.headers = authHeaders(o.headers);
+    const res = await fetch(base + url, o);
     if (res.status === 401){
+      if (isDesktop()) throw new Error('令牌无效，请在桌面端设置里更新令牌');
       location.href = '/login';
       throw new Error('未登录');
     }
@@ -32,12 +78,64 @@ RD.api = (function(){
     });
   }
 
+  /* 需要浏览器直接打开的接口地址（导出、下载），桌面端补上 base 和令牌 */
+  function file(url){
+    if (!base) return url;
+    const sep = url.indexOf('?') >= 0 ? '&' : '?';
+    return base + url + (token ? sep + 'key=' + encodeURIComponent(token) : '');
+  }
+
+  /* ------------------------------------------------------------ 页面地址
+     桌面壳的页面是本地文件，/tasks 这种干净路由不存在，要换回 tasks.html。 */
+  function href(url){
+    if (!url || !isDesktop()) return url;
+    if (url.charAt(0) !== '/' || url.indexOf('//') === 0) return url;
+
+    const q = url.indexOf('?');
+    const path = q < 0 ? url : url.slice(0, q);
+    const query = q < 0 ? '' : url.slice(q);
+
+    if (path === '/') return 'index.html' + query;
+    if (/^\/[A-Za-z0-9_-]+$/.test(path)) return path.slice(1) + '.html' + query;
+    return url;
+  }
+
+  /* 渲染出来的链接统一改一遍；视图重画频繁，用观察器比每处手写省事 */
+  function fixAnchor(a){
+    const raw = a.getAttribute('href');
+    if (!raw || raw.charAt(0) !== '/' || raw.indexOf('//') === 0) return;
+    const next = raw.indexOf('/api/') === 0 ? file(raw) : href(raw);
+    if (next && next !== raw) a.setAttribute('href', next);
+  }
+
+  function fixLinks(root){
+    if (!isDesktop()) return;
+    const host = root || document;
+    if (host.nodeType === 1 && host.tagName === 'A') fixAnchor(host);
+    if (host.querySelectorAll) host.querySelectorAll('a[href^="/"]').forEach(fixAnchor);
+  }
+
+  let watching = false;
+  function watchLinks(){
+    if (watching) return;
+    watching = true;
+    fixLinks(document);
+    if (typeof MutationObserver === 'undefined') return;
+    new MutationObserver(function(muts){
+      muts.forEach(function(m){
+        m.addedNodes.forEach(function(n){
+          if (n.nodeType === 1) fixLinks(n);
+        });
+      });
+    }).observe(document.documentElement, {childList:true, subtree:true});
+  }
+
   /* ------------------------------------------------------------ 系统提醒 */
   let seenStates = null;
   const notedAt = new Map();
 
   function notifySession(s){
-    if (window.__TAURI__ || window.__TAURI_INTERNALS__) return; // 桌面端由外壳发系统通知
+    if (isDesktop()) return; // 桌面端由外壳发系统通知
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const now = Date.now();
     if (s.state === 'wait' && now - (notedAt.get(s.id) || 0) < 30000) return;
@@ -51,7 +149,7 @@ RD.api = (function(){
   }
 
   function askNotify(){
-    if (window.__TAURI__ || window.__TAURI_INTERNALS__) return;
+    if (isDesktop()) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'default') return;
     if (location.pathname === '/mobile') return;
     Notification.requestPermission();
@@ -123,12 +221,18 @@ RD.api = (function(){
   const saveSettings = body => post('/api/settings', body).then(reload);
   const testNotify = () => post('/api/notify/test');
 
-  async function upload(file, meta){
+  async function upload(fileObj, meta){
+    await init();
     const fd = new FormData();
-    fd.append('file', file);
+    fd.append('file', fileObj);
     fd.append('mount', meta.mount || '');
     fd.append('source', meta.source || '');
-    const res = await fetch('/api/files', {method:'POST', body:fd, credentials:'same-origin'});
+    const res = await fetch(base + '/api/files', {
+      method:'POST',
+      body:fd,
+      credentials: base ? 'omit' : 'same-origin',
+      headers: authHeaders()
+    });
     if (!res.ok) throw new Error('上传失败');
     await reload();
   }
@@ -141,21 +245,35 @@ RD.api = (function(){
   let es = null;
   function connect(){
     if (es || typeof EventSource === 'undefined') return;
-    es = new EventSource('/api/events/stream');
-    es.addEventListener('change', () => {
-      clearTimeout(connect.t);
-      connect.t = setTimeout(() => { reload(); }, 250);
+    init().then(function(){
+      es = new EventSource(file('/api/events/stream'));
+      es.addEventListener('change', () => {
+        clearTimeout(connect.t);
+        connect.t = setTimeout(() => { reload(); }, 250);
+      });
+      es.onerror = () => {
+        es.close();
+        es = null;
+        setTimeout(connect, 3000);
+      };
     });
-    es.onerror = () => {
-      es.close();
-      es = null;
-      setTimeout(connect, 3000);
-    };
   }
 
   return {req, post, load, reload, toggleTask, toggleRule,
           createTask, createProject, createDeck, saveSettings, testNotify,
-          upload, digest, remote, connect};
+          upload, digest, remote, connect,
+          init, file, href, isDesktop, info, fixLinks, watchLinks};
+})();
+
+/* 页面地址：桌面端自动换成对应的 .html，网页端原样 */
+RD.href = function(url){ return RD.api.href(url); };
+
+/* 桌面壳切换本地 / 远程后，重新问一次入口再刷新 */
+(function(){
+  const T = window.__TAURI__;
+  if (T && T.event && T.event.listen){
+    T.event.listen('boot-changed', function(){ location.reload(); });
+  }
 })();
 
 /* ==========================================================================
@@ -173,7 +291,7 @@ RD.boot = async function(view){
         <div style="text-align:center">
           <div style="font-size:15px;color:var(--ink);margin-bottom:6px">加载失败</div>
           <div style="font-size:13px">${RD.util.esc(e.message)}</div>
-          <div style="font-size:12px;margin-top:14px"><a href="/login">重新登录</a></div>
+          <div style="font-size:12px;margin-top:14px"><a href="${RD.href('/login')}">重新登录</a></div>
         </div>
       </div>`;
   }

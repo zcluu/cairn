@@ -1453,7 +1453,7 @@
 
     e.preventDefault();
     save().then(function () {
-      if (!state.dirty) location.href = "/present?id=" + state.id;
+      if (!state.dirty) location.href = RD.href("/present?id=" + state.id);
     });
   });
 

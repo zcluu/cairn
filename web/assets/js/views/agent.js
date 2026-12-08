@@ -17,7 +17,7 @@ RD.views.agent = function(){
         <div class="page-sub">hook 采集 · 托盘与手机端共用这一份状态</div>
       </div>
       <div class="spacer"></div>
-      <a class="btn" href="/mobile">手机端</a>
+      ${RD.api.isDesktop() ? '' : '<a class="btn" href="/mobile">手机端</a>'}
     </div>
 
     <div class="agent-hero">
@@ -70,7 +70,7 @@ RD.views.agent = function(){
         <div class="panel-head"><div class="panel-title">接入方式</div></div>
         <div class="panel-body">
           <div class="small muted" style="margin-bottom:10px">在 agent 的 hook 里调一次这个接口即可，不需要端口扫描或文件轮询。</div>
-          <pre class="mono" style="margin:0;white-space:pre-wrap;line-height:1.7;color:var(--body)">curl -X POST ${U.esc(location.origin)}/api/agent/hook \\
+          <pre class="mono" style="margin:0;white-space:pre-wrap;line-height:1.7;color:var(--body)">curl -X POST ${U.esc(RD.api.info().base || location.origin)}/api/agent/hook \\
   -H "Authorization: Bearer &lt;token&gt;" \\
   -d '{"tool":"claude-code","name":"重构 store 层","state":"work"}'</pre>
           <div class="small faint" style="margin-top:10px">state 取值：work / wait / done / err / idle</div>
@@ -81,7 +81,7 @@ RD.views.agent = function(){
         <div class="panel-head"><div class="panel-title">呈现端</div></div>
         <div class="panel-body" style="display:flex;flex-direction:column;gap:10px;font-size:12.5px">
           <div style="display:flex;align-items:center;gap:8px"><span class="lamp is-done"></span><span>桌面网页</span><span class="faint" style="margin-left:auto">当前</span></div>
-          <div style="display:flex;align-items:center;gap:8px"><span class="lamp is-done"></span><a href="/mobile">手机端 /mobile</a><span class="faint" style="margin-left:auto">已连接</span></div>
+          ${RD.api.isDesktop() ? '' : '<div style="display:flex;align-items:center;gap:8px"><span class="lamp is-done"></span><a href="/mobile">手机端 /mobile</a><span class="faint" style="margin-left:auto">已连接</span></div>'}
           <div style="display:flex;align-items:center;gap:8px"><span class="lamp is-done"></span><span>SSE 推送</span><span class="faint" style="margin-left:auto">实时</span></div>
           <div style="display:flex;align-items:center;gap:8px"><span class="lamp is-idle"></span><span>钉钉</span><span class="faint" style="margin-left:auto">在设置里配置</span></div>
           <hr class="rule">

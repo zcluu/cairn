@@ -63,7 +63,7 @@
 
   function start() {
     if (!state.id) {
-      location.replace("/decks");
+      location.replace(RD.href("/decks"));
       return;
     }
 
@@ -239,17 +239,19 @@
   function connect() {
     if (typeof EventSource === "undefined") return;
 
-    var es = new EventSource("/api/events/stream");
-    es.addEventListener("change", function () {
-      api("/api/remote").then(function (r) {
-        if (!r || r.deck_id !== state.id) return;
-        if (r.page - 1 !== state.cur) goto(r.page - 1, { silent: true });
-      }).catch(function () {});
+    RD.api.init().then(function () {
+      var es = new EventSource(RD.api.file("/api/events/stream"));
+      es.addEventListener("change", function () {
+        api("/api/remote").then(function (r) {
+          if (!r || r.deck_id !== state.id) return;
+          if (r.page - 1 !== state.cur) goto(r.page - 1, { silent: true });
+        }).catch(function () {});
+      });
+      es.onerror = function () {
+        es.close();
+        window.setTimeout(connect, 3000);
+      };
     });
-    es.onerror = function () {
-      es.close();
-      window.setTimeout(connect, 3000);
-    };
   }
 
   /* ------------------------------------------------------------ 事件 */
@@ -307,6 +309,14 @@
   });
 
   $("[data-full]").addEventListener("click", function () {
+    // 桌面壳里没有 Fullscreen API，走窗口自己的全屏
+    if (window.__TAURI__ && window.__TAURI__.window) {
+      var win = window.__TAURI__.window.getCurrentWindow();
+      win.isFullscreen().then(function (on) {
+        return win.setFullscreen(!on);
+      }).catch(function () {});
+      return;
+    }
     if (document.fullscreenElement) {
       document.exitFullscreen();
     } else if (document.documentElement.requestFullscreen) {

@@ -40,15 +40,15 @@ RD.ui = (function(){
     }
 
     const pages = D.NAV.map(n => ({
-      label: n.label, group: '页面', act(){ location.href = n.href; }
+      label: n.label, group: '页面', act(){ location.href = n.href.charAt(0) === '#' ? n.href : RD.href(n.href); }
     }));
 
     const tasks = D.TASKS.map(t => ({
-      label: t.title, group: '任务', act(){ location.href = '/tasks'; }
+      label: t.title, group: '任务', act(){ location.href = RD.href('/tasks'); }
     }));
 
     const decks = D.DECKS.map(d => ({
-      label: d.name, group: '演示', act(){ location.href = '/decks'; }
+      label: d.name, group: '演示', act(){ location.href = RD.href('/decks'); }
     }));
 
     return pages.concat(tasks, decks);
@@ -148,7 +148,7 @@ RD.ui = (function(){
         <span class="badge">${RD.util.esc(d.sub)}</span>
         <div class="panel-actions">
           <button class="btn is-mini" onclick="RD.ui.copyDigest('${range}')">复制</button>
-          <a class="btn is-mini" href="/api/digest.md?range=${range}">导出 .md</a>
+          ${RD.api.isDesktop() ? '' : `<a class="btn is-mini" href="${RD.api.file('/api/digest.md?range=' + range)}">导出 .md</a>`}
           <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>
         </div>
       </div>

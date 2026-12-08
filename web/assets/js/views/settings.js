@@ -108,18 +108,20 @@ function setGeneral(){
         <div class="field-label">访问令牌</div>
         <div class="field-ctl">
           <input class="inp is-mono" value="已配置（见启动日志）" readonly>
-          <button class="btn is-mini" onclick="RD.api.post('/api/logout').then(()=>location.href='/login')">退出登录</button>
+          ${RD.api.isDesktop() ? '' : `<button class="btn is-mini" onclick="RD.api.post('/api/logout').then(()=>location.href=RD.href('/login'))">退出登录</button>`}
         </div>
       </div>
       <div class="field">
         <div class="field-label">监听地址</div>
-        <div class="field-ctl"><input class="inp is-mono" value="${U.esc(location.origin)}" readonly></div>
+        <div class="field-ctl"><input class="inp is-mono" value="${U.esc(RD.api.info().base || location.origin)}" readonly></div>
       </div>
       <div class="field">
         <div class="field-label">局域网访问</div>
         <div class="field-ctl">
           ${(() => {
-            const local = ['127.0.0.1','localhost','::1'].indexOf(location.hostname) >= 0;
+            let host = location.hostname;
+            try { host = new URL(RD.api.info().base || location.origin).hostname; } catch(e){}
+            const local = ['127.0.0.1','localhost','::1'].indexOf(host) >= 0;
             return local
               ? '<span class="chip is-line">仅本机</span><span class="small muted">手机端与背屏需要改用 -addr 0.0.0.0:20114 启动</span>'
               : '<span class="badge is-green">已开放</span><span class="small muted">同网段的手机可直接访问</span>';
@@ -228,7 +230,7 @@ function setMcp(){
     {prefix:'',         tools:['digest']}
   ];
   const total = groups.reduce((n, g) => n + g.tools.length, 0);
-  const endpoint = location.origin + '/mcp';
+  const endpoint = (RD.api.info().base || location.origin) + '/mcp';
 
   return `
     <div>

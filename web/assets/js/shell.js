@@ -119,8 +119,11 @@ RD.shell = (function(){
 
   // 桌面端专用：一眼看出现在连的是本机还是远端
   function shellBadge(){
+    const info = RD.api.info ? RD.api.info() : { desktop: false };
     const host = location.hostname || '';
-    const local = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+    const local = info.desktop
+      ? info.mode === 'local'
+      : (host === '127.0.0.1' || host === 'localhost' || host === '::1');
     return `<span class="shell-chip" title="${local ? '本地服务' : '远程服务'}">
       <span class="shell-dot ${local ? 'is-local' : 'is-remote'}"></span>
       ${local ? '本地' : '远端'}

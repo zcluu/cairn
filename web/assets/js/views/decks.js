@@ -4,16 +4,17 @@
 
 RD.views.decks = function(){
   const tab = (RD.state.deckTab === 'lib') ? 'lib' : 'list';
+  const desk = RD.api.isDesktop();
 
   return `
   <div class="view-inner">
     <div class="page-head">
       <div>
         <div class="page-title">演示</div>
-        <div class="page-sub">HTML 汇报页 · 所见即所得编辑 · 手机遥控在 <a href="/mobile">/mobile</a></div>
+        <div class="page-sub">HTML 汇报页 · 所见即所得编辑${desk ? '' : ' · 手机遥控在 <a href="/mobile">/mobile</a>'}</div>
       </div>
       <div class="spacer"></div>
-      <a class="btn" href="/mobile">手机遥控</a>
+      ${desk ? '' : '<a class="btn" href="/mobile">手机遥控</a>'}
       <a class="btn is-primary" href="/edit">新建 deck</a>
     </div>
 
@@ -154,7 +155,7 @@ function openDeck(id){
       <div class="panel-title">${U.esc(d.name)}</div>
       <span class="badge">${d.pages} 页</span>
       <div class="panel-actions">
-        <a class="btn is-mini" href="/mobile">遥控</a>
+        ${RD.api.isDesktop() ? '' : '<a class="btn is-mini" href="/mobile">遥控</a>'}
         <a class="btn is-mini" href="/present?id=${d.id}" target="_parent">放映</a>
         <a class="btn is-mini is-primary" href="/edit?id=${d.id}">打开编辑</a>
         <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>
