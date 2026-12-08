@@ -155,7 +155,7 @@ function openDeck(id){
       <span class="badge">${d.pages} 页</span>
       <div class="panel-actions">
         <a class="btn is-mini" href="/mobile">遥控</a>
-        <a class="btn is-mini" href="/present?id=${d.id}" target="_blank">放映</a>
+        <a class="btn is-mini" href="/present?id=${d.id}" target="_parent">放映</a>
         <a class="btn is-mini is-primary" href="/edit?id=${d.id}">打开编辑</a>
         <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>
       </div>

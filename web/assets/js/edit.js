@@ -1452,10 +1452,8 @@
     if (!state.dirty) return;
 
     e.preventDefault();
-    var win = window.open("about:blank", "_blank");
     save().then(function () {
-      if (win && !state.dirty) win.location.href = "/present?id=" + state.id;
-      else if (win) win.close();
+      if (!state.dirty) location.href = "/present?id=" + state.id;
     });
   });
 

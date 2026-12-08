@@ -314,6 +314,13 @@
     }
   });
 
+  $("[data-exit]").addEventListener("click", function (e) {
+    if (document.referrer && document.referrer.indexOf(location.origin) === 0) {
+      e.preventDefault();
+      history.back();
+    }
+  });
+
   window.addEventListener("resize", relayoutThumbs);
 
   document.addEventListener("keydown", function (e) {
