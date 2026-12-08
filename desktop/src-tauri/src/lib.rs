@@ -312,9 +312,11 @@ fn open_settings(app: &AppHandle) {
         .build();
 }
 
+// 命令里同步建窗口会把 IPC 线程卡住（窗口停在 about:blank 且命令永不返回），
+// 所以统一放到后台线程里建；托盘菜单那条路径也一样。
 #[tauri::command]
 fn open_settings_window(app: AppHandle) {
-    open_settings(&app);
+    std::thread::spawn(move || open_settings(&app));
 }
 
 // 保存配置并立即生效：改了端口或入口都会重启本地服务、重建主窗口
@@ -519,7 +521,10 @@ pub fn run() {
                             }
                         }
                     }
-                    "settings" => open_settings(app),
+                    "settings" => {
+                        let a = app.clone();
+                        std::thread::spawn(move || open_settings(&a));
+                    }
                     "local" => {
                         let _ = local_handle.set_checked(true);
                         let _ = remote_handle.set_checked(false);

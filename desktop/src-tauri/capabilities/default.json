@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "主窗口与浮窗的最小权限",
-  "windows": ["main", "overlay"],
+  "windows": ["main", "overlay", "settings"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
