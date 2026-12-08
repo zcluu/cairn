@@ -26,7 +26,7 @@ internal/store          SQLite storage and queries
 internal/auth           access token
 internal/assets         hook installer scripts and client
 web/                    static site (multi-page + hash routing)
-desktop/                Tauri shell and overlay
+desktop/                Tauri shell (uses web/ as its frontend)
 build-desktop.sh        portable / installer build script
 idle-quotes.txt         sample overlay lines, one per line
 ```

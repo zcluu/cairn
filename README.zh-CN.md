@@ -26,7 +26,7 @@ internal/store          SQLite 存储与查询
 internal/auth           访问令牌
 internal/assets         钩子安装脚本与客户端
 web/                    静态站点（多页 + hash 路由）
-desktop/                Tauri 桌面壳与浮窗
+desktop/                Tauri 桌面壳（前端就是 web/）
 build-desktop.sh        便携版 / 安装包构建脚本
 idle-quotes.txt         浮窗空闲文案示例（一行一条）
 ```

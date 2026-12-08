@@ -291,7 +291,9 @@ RD.boot = async function(view){
         <div style="text-align:center">
           <div style="font-size:15px;color:var(--ink);margin-bottom:6px">加载失败</div>
           <div style="font-size:13px">${RD.util.esc(e.message)}</div>
-          <div style="font-size:12px;margin-top:14px"><a href="${RD.href('/login')}">重新登录</a></div>
+          <div style="font-size:12px;margin-top:14px">${RD.api.isDesktop()
+            ? '检查桌面端设置里的入口和令牌'
+            : `<a href="${RD.href('/login')}">重新登录</a>`}</div>
         </div>
       </div>`;
   }
