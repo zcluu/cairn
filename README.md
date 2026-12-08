@@ -1,74 +1,74 @@
 # Cairn
 
-一个自托管的科研工作台：课题、任务、组会、演示、产出，以及正在跑的编码 Agent，都放在同一个地方。
+A self-hosted research workbench: projects, tasks, lab meetings, decks, outputs, and the coding agents you have running — all in one place.
 
-Cairn 是一个 Go 单二进制服务，前端是零构建的多页静态站点，另带一个 Windows 桌面壳（Tauri）和置顶浮窗。
+Cairn is a single Go binary serving a zero-build, multi-page static site, with an optional Windows desktop shell (Tauri) and an always-on-top overlay.
 
-## 功能
+English | [中文](README.zh-CN.md)
 
-- **课题 / 任务**：多条研究线并行，记录阶段、进度、截止日和待办。
-- **组会 / 演示**：按组会时段组织 deck，写讲稿，手机当遥控器翻页。
-- **产出**：论文、专利、代码、数据集统一归档。
-- **Agent 会话**：接入 claude / codebuddy / codex / grok 的 hook，实时显示运行、等待、完成、出错；托盘灯与浮窗同色。
-- **文件库**：上传的文件按 SHA 去重，挂在课题或组会下。
-- **通知与摘要**：任务到期、组会临近、Agent 结束等规则，可走托盘或邮件。
-- **MCP**：内置一个 MCP server，把课题、任务、文件等能力暴露给 Agent。
-- **手机端**：`/mobile` 一页看全局，也能遥控演示。
+## Features
 
-## 目录
+- **Projects / tasks** — run several research threads in parallel with stage, progress, due dates and to-dos.
+- **Meetings / decks** — build decks per meeting slot, write speaker notes, use your phone as a clicker.
+- **Outputs** — papers, patents, code and datasets in one index.
+- **Agent sessions** — hooks for claude / codebuddy / codex / grok, showing running, waiting, done and error in real time; tray light and overlay share the same color.
+- **File library** — uploads deduplicated by SHA and attached to a project or meeting.
+- **Notifications and digests** — rules for due tasks, upcoming meetings, finished agents; delivered via tray or email.
+- **MCP** — a built-in MCP server exposing projects, tasks and files to agents.
+- **Mobile** — `/mobile` gives a one-page overview and deck control.
+
+## Layout
 
 ```
-main.go                 服务入口
-internal/api            HTTP 路由、MCP、SSE
-internal/store          SQLite 存储与查询
-internal/auth           访问令牌
-internal/assets         钩子安装脚本与客户端
-web/                    静态站点（多页 + hash 路由）
-desktop/                Tauri 桌面壳与浮窗
-build-desktop.sh        便携版 / 安装包构建脚本
-idle-quotes.txt         浮窗空闲文案示例（一行一条）
+main.go                 service entry point
+internal/api            HTTP routes, MCP, SSE
+internal/store          SQLite storage and queries
+internal/auth           access token
+internal/assets         hook installer scripts and client
+web/                    static site (multi-page + hash routing)
+desktop/                Tauri shell and overlay
+build-desktop.sh        portable / installer build script
+idle-quotes.txt         sample overlay lines, one per line
 ```
 
-## 运行服务
+## Run the service
 
-需要 Go 1.22+。
+Requires Go 1.22+.
 
 ```bash
 go build -o researchd .
 ./researchd -data ./data -addr :20114
 ```
 
-首次启动会在 `data/` 下生成数据库和 `token.txt`。浏览器打开 `http://127.0.0.1:20114`，用令牌登录。也可以直接用 `?key=<token>` 进入。
+The first start creates the database and `token.txt` under `data/`. Open `http://127.0.0.1:20114` and sign in with the token, or go straight to `?key=<token>`.
 
-常用参数：
-
-| 参数 | 说明 |
+| Flag | Description |
 | --- | --- |
-| `-addr` | 监听地址，默认 `:20114` |
-| `-data` | 数据目录，默认 `./data` |
+| `-addr` | listen address, default `:20114` |
+| `-data` | data directory, default `./data` |
 
-## 桌面端
+## Desktop
 
-需要 Rust 与 Node。
+Requires Rust and Node.
 
 ```bash
-./build-desktop.sh              # 便携版 → dist/Cairn/
-./build-desktop.sh --installer  # Windows x64 安装包
+./build-desktop.sh              # portable build → dist/Cairn/
+./build-desktop.sh --installer  # Windows x64 installer
 ```
 
-桌面端可在「设置」里切换本地服务或远程服务。本地模式会拉起同目录的 `researchd`；远程模式只连服务器，不启动本地进程。
+Settings let you switch between a local service and a remote one. Local mode starts the bundled `researchd`; remote mode only talks to the server.
 
-安装版的数据目录在 `%LOCALAPPDATA%\com.cairn.app`，便携版在程序同目录。
+Installed builds keep data in `%LOCALAPPDATA%\com.cairn.desktop`; the portable build keeps it next to the executable.
 
-浮窗在空闲且没有会话时，会从当前服务的 `/assets/idle-quotes.txt` 随机取一句。这个文件放在数据目录下，一行一条，改完下一轮刷新就生效，不用重启：
+When idle with no sessions, the overlay picks a random line from `/assets/idle-quotes.txt` on the current server. The file lives in the data directory, one line per quote; edits apply on the next refresh without a restart:
 
 ```bash
 $EDITOR data/idle-quotes.txt
 ```
 
-## 接入 Agent 钩子
+## Agent hooks
 
-钩子安装脚本由服务自己提供，不需要令牌：
+The service serves its own installer scripts. No token needed:
 
 ```bash
 # Linux / macOS
@@ -78,32 +78,32 @@ curl -fsSL https://your-cairn-host/install.sh | bash
 irm https://your-cairn-host/install.ps1 | iex
 ```
 
-默认连脚本所在的这台服务；也可以显式指定：
+The scripts default to the host they were served from. To point them elsewhere:
 
 ```bash
 CAIRN_URL=https://your-cairn-host bash install.sh
 ```
 
-只装其中几个 harness：
+Install only some harnesses:
 
 ```bash
 CAIRN_HARNESS=claude,codex bash install.sh
 ```
 
-配置目录不在 home 下时，按环境变量定位：`CLAUDE_CONFIG_DIR`、`CODEBUDDY_CONFIG_DIR`、`CODEX_HOME`、`GROK_HOME`。
+When a harness keeps its config outside home, hooks follow its own environment variable: `CLAUDE_CONFIG_DIR`, `CODEBUDDY_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`.
 
-卸载：
+Uninstall:
 
 ```bash
 curl -fsSL https://your-cairn-host/uninstall-hooks.sh | bash
 irm https://your-cairn-host/uninstall.ps1 | iex
 ```
 
-卸载只摘掉带 `rd_hook.py` 的条目，不动你原有的 hooks。
+Uninstalling only removes entries containing `rd_hook.py`; your own hooks are untouched.
 
-## 部署
+## Deployment
 
-Cairn 是一个常驻进程，放到 systemd 里即可：
+Cairn is a long-running process; run it under systemd:
 
 ```ini
 [Unit]
@@ -120,4 +120,4 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
-前面套一层 Nginx 或 Cloudflare 做 TLS 即可。`/api/agent/hook` 不校验令牌，其余接口都要。
+Put Nginx or Cloudflare in front for TLS. `/api/agent/hook` is unauthenticated; every other endpoint requires the token.
