@@ -12,13 +12,32 @@ type Project struct {
 }
 
 type Task struct {
-	ID     string `json:"id"`
-	PID    string `json:"pid"`
-	Title  string `json:"title"`
-	Status string `json:"status"` // todo / doing / done
-	Due    string `json:"due"`
-	Tag    string `json:"tag"`
-	Late   bool   `json:"late"`
+	ID       string `json:"id"`
+	PID      string `json:"pid"`
+	Title    string `json:"title"`
+	Status   string `json:"status"` // todo / doing / done
+	Due      string `json:"due"`
+	Tag      string `json:"tag"`
+	Priority int    `json:"priority"` // 0 低 / 1 普通 / 2 高 / 3 紧急
+	Detail   string `json:"detail"`
+	Late     bool   `json:"late"`
+	Archived bool   `json:"archived"`
+}
+
+// Note 是任务的一条进展记录。
+type Note struct {
+	T    string `json:"t"`
+	Text string `json:"text"`
+}
+
+// Reminder 是一次性 / 周期提醒，到点走通知渠道。
+type Reminder struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+	FireAt  string `json:"fire_at"` // 北京时间 YYYY-MM-DD HH:MM
+	Repeat  string `json:"repeat"`  // once / daily / weekly / monthly
+	TaskID  string `json:"task_id"`
+	Status  string `json:"status"` // pending / done / cancelled
 }
 
 type Meeting struct {

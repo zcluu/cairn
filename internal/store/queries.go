@@ -203,8 +203,19 @@ func (s *Store) Projects() ([]model.Project, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) Tasks() ([]model.Task, error) {
-	rows, err := s.DB.Query(`SELECT id,project_id,title,status,due,tag FROM tasks ORDER BY status, due`)
+func (s *Store) Tasks() ([]model.Task, error) { return s.tasks(false) }
+
+// TasksAll 连归档任务一起读，MCP 的 include_archived 用。
+func (s *Store) TasksAll() ([]model.Task, error) { return s.tasks(true) }
+
+func (s *Store) tasks(includeArchived bool) ([]model.Task, error) {
+	where := "WHERE COALESCE(archived,0)=0"
+	if includeArchived {
+		where = ""
+	}
+	rows, err := s.DB.Query(`SELECT id,project_id,title,status,due,tag,
+		COALESCE(priority,1),COALESCE(detail,''),COALESCE(archived,0)
+		FROM tasks ` + where + ` ORDER BY status, due`)
 	if err != nil {
 		return nil, err
 	}
@@ -213,9 +224,12 @@ func (s *Store) Tasks() ([]model.Task, error) {
 	out := []model.Task{}
 	for rows.Next() {
 		var t model.Task
-		if err := rows.Scan(&t.ID, &t.PID, &t.Title, &t.Status, &t.Due, &t.Tag); err != nil {
+		var archived int
+		if err := rows.Scan(&t.ID, &t.PID, &t.Title, &t.Status, &t.Due, &t.Tag,
+			&t.Priority, &t.Detail, &archived); err != nil {
 			return nil, err
 		}
+		t.Archived = archived == 1
 		t.Late = t.Status != "done" && t.Due != "" && t.Due < today
 		out = append(out, t)
 	}

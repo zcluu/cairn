@@ -172,6 +172,50 @@ func (n *Notifier) tick() {
 		}
 		n.st.AddActivity("notify", r.Name, summary(res), "系统")
 	}
+
+	n.tickReminders(now)
+}
+
+// tickReminders 每分钟看一次到点的提醒，发完把周期推到下一次。
+func (n *Notifier) tickReminders(now time.Time) {
+	due, err := n.st.DueReminders(now.Format(store.ReminderTime))
+	if err != nil {
+		return
+	}
+	for _, r := range due {
+		body := r.Content
+		if r.TaskID != "" {
+			body += "\n\n任务：" + n.st.TaskTitle(r.TaskID)
+		}
+		res := n.Send([]string{"钉钉", "邮件"}, "提醒", body)
+		n.st.AddActivity("reminder", r.Content, summary(res), "系统")
+		n.st.AddEvent("reminder", r.ID, "提醒："+r.Content, "系统", "")
+		n.st.AdvanceReminder(r.ID, "done", nextFire(r.FireAt, r.Repeat, now))
+	}
+}
+
+// nextFire 按周期算下一次触发时刻；一次性提醒返回空串。
+func nextFire(fireAt, repeat string, now time.Time) string {
+	t, err := time.ParseInLocation(store.ReminderTime, fireAt, store.CST)
+	if err != nil {
+		return ""
+	}
+	if repeat != "daily" && repeat != "weekly" && repeat != "monthly" {
+		return ""
+	}
+	step := func(t time.Time) time.Time {
+		switch repeat {
+		case "daily":
+			return t.AddDate(0, 0, 1)
+		case "weekly":
+			return t.AddDate(0, 0, 7)
+		}
+		return t.AddDate(0, 1, 0)
+	}
+	for !t.After(now) {
+		t = step(t)
+	}
+	return t.Format(store.ReminderTime)
 }
 
 func summary(res map[string]string) string {

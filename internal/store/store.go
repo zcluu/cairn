@@ -105,6 +105,10 @@ func (s *Store) migrate() error {
 			cmd TEXT DEFAULT '', state TEXT NOT NULL DEFAULT 'idle',
 			started_at TEXT NOT NULL, ended_at TEXT DEFAULT '',
 			tokens TEXT DEFAULT '', duration TEXT DEFAULT '')`,
+		`CREATE TABLE IF NOT EXISTS reminders(
+			id TEXT PRIMARY KEY, content TEXT NOT NULL, fire_at TEXT NOT NULL,
+			repeat TEXT NOT NULL DEFAULT 'once', task_id TEXT DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS settings(
 			key TEXT PRIMARY KEY, value TEXT DEFAULT '')`,
 		`CREATE INDEX IF NOT EXISTS idx_tasks_pid ON tasks(project_id)`,
@@ -118,6 +122,9 @@ func (s *Store) migrate() error {
 	}
 	// 老库补列：加过就跳过
 	for _, c := range []struct{ table, col, def string }{
+		{"tasks", "priority", "INTEGER DEFAULT 1"},
+		{"tasks", "detail", "TEXT DEFAULT ''"},
+		{"tasks", "archived", "INTEGER DEFAULT 0"},
 		{"decks", "styles", "TEXT DEFAULT ''"},
 		{"decks", "deck_date", "TEXT DEFAULT ''"},
 		{"deck_revs", "snapshot", "TEXT DEFAULT ''"},
