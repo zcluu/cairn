@@ -14,8 +14,8 @@
   codex      ~/.codex/hooks.json          独立文件，同结构
   grok       ~/.grok/config.toml          TOML，追加 [[hooks.<事件>]] 块
 
-配置目录可以用环境变量改：CLAUDE_CONFIG_DIR / CODEBUDDY_CONFIG_DIR /
-CODEX_HOME / GROK_HOME。设置过就用它，没设置才落到上面的默认目录。
+配置目录可用环境变量覆盖：CLAUDE_CONFIG_DIR / CODEBUDDY_CONFIG_DIR /
+CODEX_HOME / GROK_HOME。
 """
 
 import json
@@ -354,12 +354,7 @@ def toml_present(path):
 # ---------------------------------------------------------------- 入口
 
 def resolve(harness, home):
-    """harness 的配置文件位置。
-
-    不一定是 ~：claude / codebuddy / codex / grok 都允许用环境变量把配置目录
-    挪到别处（例如 CODEX_HOME）。设置过就跟着走，没设置才用默认目录。
-    --home 只用于测试，优先级最高。
-    """
+    """harness 的配置文件位置。--home 只用于测试，优先级最高。"""
     spec = HARNESS[harness]
     if home:
         return Path(home).expanduser() / spec["dir"][2:] / spec["file"]
