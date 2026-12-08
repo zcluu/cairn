@@ -174,6 +174,7 @@ func mcpTools() []map[string]any {
 			"id": str("任务 id"), "content": str("进展内容，写清楚做到哪一步"),
 		}, "id", "content"),
 		tool("task_notes", "读取任务的进展时间线", map[string]any{"id": str("任务 id")}, "id"),
+		tool("task_timeline", "（旧名）等同 task_notes", map[string]any{"id": str("任务 id")}, "id"),
 		tool("task_archive", "归档任务（可在网页归档视图恢复）", map[string]any{
 			"id": str("任务 id"), "restore": boolean("传 true 表示恢复"),
 		}, "id"),
@@ -217,6 +218,9 @@ func mcpTools() []map[string]any {
 		tool("deck_slide_delete", "删除某一页", map[string]any{
 			"id": str("deck id"), "ord": num("页码，从 1 开始"),
 		}, "id", "ord"),
+		tool("deck_write_page", "（旧名）给 deck 追加一页，等同 deck_slide_write", map[string]any{
+			"id": str("deck id"), "html": str("页面 HTML"), "notes": str("讲稿"),
+		}, "id", "html"),
 		tool("deck_notes", "读取整份 deck 的讲稿", map[string]any{"id": str("deck id")}, "id"),
 		tool("deck_export", "导出为单文件 HTML，存进文件库并返回下载地址", map[string]any{
 			"id": str("deck id"),
@@ -225,6 +229,7 @@ func mcpTools() []map[string]any {
 
 		// ---------------------------------------------------------- 组会
 		tool("meeting_list", "列出组会时段", map[string]any{}),
+		tool("meeting_current", "（旧名）当前/下一次组会", map[string]any{}),
 		tool("meeting_read", "读取一次组会的详情和材料清单", map[string]any{
 			"id": str("组会 id"),
 		}, "id"),
@@ -480,6 +485,17 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
 		s.hub.Broadcast("tasks")
 		return ok(map[string]string{"ok": "true"})
 
+	case "task_timeline":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		notes, err := s.st.TaskNotes(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(notes)
+
 	case "task_notes":
 		id := a.str("id")
 		if id == "" {
@@ -631,6 +647,10 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
 		}
 		return ok(doc.Pages[ord-1])
 
+	case "deck_write_page":
+		a["ord"] = float64(0)
+		fallthrough
+
 	case "deck_slide_write":
 		id, html := a.str("id"), a.str("html")
 		if id == "" || html == "" {
@@ -716,6 +736,18 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
 			return fail(err.Error())
 		}
 		return ok(list)
+
+	case "meeting_current":
+		list, err := s.st.Meetings()
+		if err != nil {
+			return fail(err.Error())
+		}
+		for _, m := range list {
+			if m.State == "upcoming" {
+				return ok(m)
+			}
+		}
+		return ok(map[string]string{"state": "none"})
 
 	case "meeting_read":
 		id := a.str("id")

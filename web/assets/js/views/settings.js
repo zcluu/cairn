@@ -228,7 +228,8 @@ function setMcp(){
     {prefix:'meeting_',  tools:['meeting_list','meeting_read','meeting_skip','meeting_reschedule','meeting_attach','meeting_files']},
     {prefix:'file_',     tools:['file_list','file_upload','file_delete']},
     {prefix:'agent_',    tools:['agent_status','agent_sessions']},
-    {prefix:'',          tools:['guide','digest','log_append']}
+    {prefix:'',          tools:['guide','digest','log_append']},
+    {prefix:'旧名',      tools:['task_timeline','deck_write_page','meeting_current']}
   ];
   const total = groups.reduce((n, g) => n + g.tools.length, 0);
   const endpoint = (RD.api.info().base || location.origin) + '/mcp';
