@@ -28,7 +28,8 @@ internal/assets         hook installer scripts and client
 web/                    static site (multi-page + hash routing)
 desktop/                Tauri shell (uses web/ as its frontend)
 build-desktop.sh        portable / installer build script
-idle-quotes.txt         sample overlay lines, one per line
+design/                 brand sources (svg / png)
+docs/                   sample files, e.g. idle-quotes.txt
 ```
 
 ## Run the service
@@ -60,9 +61,10 @@ Settings let you switch between a local service and a remote one. Local mode sta
 
 Installed builds keep data in `%LOCALAPPDATA%\com.cairn.desktop`; the portable build keeps it next to the executable.
 
-When idle with no sessions, the overlay picks a random line from `/assets/idle-quotes.txt` on the current server. The file lives in the data directory, one line per quote; edits apply on the next refresh without a restart:
+When idle with no sessions, the overlay picks a random line from `/assets/idle-quotes.txt` on the current server. The file lives in the data directory, one line per quote; edits apply on the next refresh without a restart. A sample is in `docs/idle-quotes.txt`:
 
 ```bash
+cp docs/idle-quotes.txt data/idle-quotes.txt   # first time
 $EDITOR data/idle-quotes.txt
 ```
 

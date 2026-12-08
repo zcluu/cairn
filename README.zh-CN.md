@@ -28,7 +28,8 @@ internal/assets         钩子安装脚本与客户端
 web/                    静态站点（多页 + hash 路由）
 desktop/                Tauri 桌面壳（前端就是 web/）
 build-desktop.sh        便携版 / 安装包构建脚本
-idle-quotes.txt         浮窗空闲文案示例（一行一条）
+design/                 品牌源文件（svg / png）
+docs/                   示例文件，例如 idle-quotes.txt
 ```
 
 ## 运行服务
@@ -62,9 +63,10 @@ go build -o researchd .
 
 安装版的数据目录在 `%LOCALAPPDATA%\com.cairn.desktop`，便携版在程序同目录。
 
-浮窗在空闲且没有会话时，会从当前服务的 `/assets/idle-quotes.txt` 随机取一句。这个文件放在数据目录下，一行一条，改完下一轮刷新就生效，不用重启：
+浮窗在空闲且没有会话时，会从当前服务的 `/assets/idle-quotes.txt` 随机取一句。这个文件放在数据目录下，一行一条，改完下一轮刷新就生效，不用重启。示例在 `docs/idle-quotes.txt`：
 
 ```bash
+cp docs/idle-quotes.txt data/idle-quotes.txt   # 第一次
 $EDITOR data/idle-quotes.txt
 ```
 

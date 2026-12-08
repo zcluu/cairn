@@ -29,12 +29,14 @@ if [[ "${1:-}" == --installer ]]; then
 fi
 
 echo "==> 1/3 编译 Go 服务"
-# 命令行版：根目录，手动启服务时能看日志
+BIN="$ROOT/.tmp/bin"
+mkdir -p "$BIN"
+# 命令行版：手动启服务时能看日志
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w" -o "$ROOT/researchd.exe" .
+  go build -trimpath -ldflags="-s -w" -o "$BIN/researchd.exe" .
 # 桌面版用：GUI 子系统，双击或被子进程拉起都不会有黑框
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w -H windowsgui" -o "$ROOT/researchd-sidecar.exe" .
+  go build -trimpath -ldflags="-s -w -H windowsgui" -o "$BIN/researchd-sidecar.exe" .
 
 echo "==> 2/3 编译 Tauri 壳"
 cd "$ROOT/desktop/src-tauri"
@@ -42,7 +44,7 @@ rustup run "$TOOLCHAIN" cargo build --release --features tauri/custom-protocol
 
 echo "==> 3/3 组装便携目录"
 mkdir -p "$OUT"
-cp "$ROOT/researchd-sidecar.exe" "$OUT/researchd.exe"
+cp "$BIN/researchd-sidecar.exe" "$OUT/researchd.exe"
 cp "$ROOT/desktop/src-tauri/target/release/cairn.exe" "$OUT/Cairn.exe"
 
 if [ ! -f "$OUT/config.json" ]; then
