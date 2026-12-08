@@ -90,6 +90,8 @@ CAIRN_URL=https://your-cairn-host bash install.sh
 CAIRN_HARNESS=claude,codex bash install.sh
 ```
 
+如果某个 harness 的配置目录不在 home 下，钩子会跟着它自己的环境变量走：`CLAUDE_CONFIG_DIR`、`CODEBUDDY_CONFIG_DIR`、`CODEX_HOME`、`GROK_HOME`。设置过就用它，没设置才落到 `~/.claude`、`~/.codebuddy`、`~/.codex`、`~/.grok`。
+
 卸载：
 
 ```bash

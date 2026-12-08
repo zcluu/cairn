@@ -13,6 +13,9 @@
   codebuddy  ~/.codebuddy/settings.json   同结构，事件多一个 SessionStart
   codex      ~/.codex/hooks.json          独立文件，同结构
   grok       ~/.grok/config.toml          TOML，追加 [[hooks.<事件>]] 块
+
+配置目录可以用环境变量改：CLAUDE_CONFIG_DIR / CODEBUDDY_CONFIG_DIR /
+CODEX_HOME / GROK_HOME。设置过就用它，没设置才落到上面的默认目录。
 """
 
 import json
@@ -43,24 +46,32 @@ EVENT_STATE = {
 HARNESS = {
     "claude": {
         "kind": "json",
-        "path": "~/.claude/settings.json",
+        "dir": "~/.claude",
+        "file": "settings.json",
+        "env": ["CLAUDE_CONFIG_DIR"],
         "events": ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "SessionEnd"],
     },
     "codebuddy": {
         "kind": "json",
-        "path": "~/.codebuddy/settings.json",
+        "dir": "~/.codebuddy",
+        "file": "settings.json",
+        "env": ["CODEBUDDY_CONFIG_DIR"],
         "events": ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop",
                    "SessionStart", "SessionEnd"],
         "extra": {"statusMessage": "Cairn 状态灯"},
     },
     "codex": {
         "kind": "json",
-        "path": "~/.codex/hooks.json",
+        "dir": "~/.codex",
+        "file": "hooks.json",
+        "env": ["CODEX_HOME"],
         "events": ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionStart", "SessionEnd"],
     },
     "grok": {
         "kind": "toml",
-        "path": "~/.grok/config.toml",
+        "dir": "~/.grok",
+        "file": "config.toml",
+        "env": ["GROK_HOME"],
         "events": ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionStart", "SessionEnd"],
     },
 }
@@ -343,10 +354,20 @@ def toml_present(path):
 # ---------------------------------------------------------------- 入口
 
 def resolve(harness, home):
-    rel = HARNESS[harness]["path"]
-    if not home:
-        return Path(rel).expanduser()
-    return Path(home) / rel[2:].lstrip("/\\")   # "~/x" -> "<home>/x"
+    """harness 的配置文件位置。
+
+    不一定是 ~：claude / codebuddy / codex / grok 都允许用环境变量把配置目录
+    挪到别处（例如 CODEX_HOME）。设置过就跟着走，没设置才用默认目录。
+    --home 只用于测试，优先级最高。
+    """
+    spec = HARNESS[harness]
+    if home:
+        return Path(home).expanduser() / spec["dir"][2:] / spec["file"]
+    for var in spec.get("env", ()):
+        v = (os.environ.get(var) or "").strip()
+        if v:
+            return Path(v).expanduser() / spec["file"]
+    return Path(spec["dir"]).expanduser() / spec["file"]
 
 
 def main(argv):
