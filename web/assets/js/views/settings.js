@@ -221,13 +221,14 @@ function testNotify(){
 function setMcp(){
   const U = RD.util;
   const groups = [
-    {prefix:'project_', tools:['project_list']},
-    {prefix:'task_',    tools:['task_list','task_create','task_update','task_timeline']},
-    {prefix:'deck_',    tools:['deck_list','deck_read','deck_write_page']},
-    {prefix:'meeting_', tools:['meeting_current','meeting_digest']},
-    {prefix:'agent_',   tools:['agent_status','agent_sessions']},
-    {prefix:'file_',    tools:['file_list']},
-    {prefix:'',         tools:['digest']}
+    {prefix:'project_',  tools:['project_list']},
+    {prefix:'task_',     tools:['task_today','task_list','task_get','task_create','task_update','task_edit','task_note_add','task_notes','task_archive']},
+    {prefix:'reminder_', tools:['reminder_create','reminder_list','reminder_cancel']},
+    {prefix:'deck_',     tools:['deck_list','deck_create','deck_read','deck_update','deck_slides','deck_slide_read','deck_slide_write','deck_slide_delete','deck_notes','deck_export','deck_delete']},
+    {prefix:'meeting_',  tools:['meeting_list','meeting_read','meeting_skip','meeting_reschedule','meeting_attach','meeting_files']},
+    {prefix:'file_',     tools:['file_list','file_upload','file_delete']},
+    {prefix:'agent_',    tools:['agent_status','agent_sessions']},
+    {prefix:'',          tools:['guide','digest','log_append']}
   ];
   const total = groups.reduce((n, g) => n + g.tools.length, 0);
   const endpoint = (RD.api.info().base || location.origin) + '/mcp';

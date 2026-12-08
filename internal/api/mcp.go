@@ -1,14 +1,39 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"researchd/internal/digest"
+	"researchd/internal/model"
+	"researchd/internal/store"
 )
 
-// MCP 只用一个 server，工具按前缀分组：task_ / deck_ / meeting_ / agent_ / file_ / project_
+// MCP 只用一个 server，工具按前缀分组：project_ / task_ / reminder_ /
+// deck_ / meeting_ / file_ / agent_ / digest。
+
+const mcpGuide = `这是 Cairn，个人科研工作台。工具按前缀分组：
+- project_ 课题；task_ 任务与进展；reminder_ 定时提醒
+- deck_ 演示文稿（一页一段 HTML）；meeting_ 组会时段
+- file_ 文件库；agent_ Agent 会话；digest 摘要
+
+常用流程：
+- 用户口述一件事 → task_create（有明确时间点用 reminder_create）
+- 汇报进展 → task_note_add，不要改状态
+- 开始做 / 做完了 → task_update(status=doing/done)
+- 写汇报 → deck_create 建，再 deck_slide_write 逐页写，最后 deck_export
+- 不知道 id 就先 list，不要臆造。
+时间一律按北京时间；日期 YYYY-MM-DD，提醒时刻 YYYY-MM-DD HH:MM。`
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -30,7 +55,7 @@ type rpcResponse struct {
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "读取失败")
 		return
@@ -61,9 +86,10 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 				"tools": map[string]any{},
 			},
 			"serverInfo": map[string]any{
-				"name":    "researchd",
-				"version": "0.1.0",
+				"name":    "cairn",
+				"version": "0.2.0",
 			},
+			"instructions": mcpGuide,
 		}
 	case "ping":
 		resp.Result = map[string]any{}
@@ -94,6 +120,12 @@ func mcpTools() []map[string]any {
 	str := func(desc string) map[string]any {
 		return map[string]any{"type": "string", "description": desc}
 	}
+	num := func(desc string) map[string]any {
+		return map[string]any{"type": "integer", "description": desc}
+	}
+	boolean := func(desc string) map[string]any {
+		return map[string]any{"type": "boolean", "description": desc}
+	}
 	tool := func(name, desc string, props map[string]any, required ...string) map[string]any {
 		schema := map[string]any{"type": "object", "properties": props}
 		if len(required) > 0 {
@@ -103,34 +135,159 @@ func mcpTools() []map[string]any {
 	}
 
 	return []map[string]any{
+		tool("guide", "说明这套工具怎么配合使用，新会话先看一次", map[string]any{}),
+
+		// ---------------------------------------------------------- 课题
 		tool("project_list", "列出所有课题", map[string]any{}),
-		tool("task_list", "列出任务，可按课题过滤", map[string]any{"project_id": str("课题 id，留空为全部")}),
+
+		// ---------------------------------------------------------- 任务
+		tool("task_today", "今天该做什么：逾期、今日到期、进行中的任务和统计", map[string]any{}),
+		tool("task_list", "列出任务，可按课题、状态、关键词、截止日过滤", map[string]any{
+			"project_id":       str("课题 id，留空为全部"),
+			"status":           str("todo / doing / done，多个用逗号分隔"),
+			"query":            str("按标题、标签、说明模糊搜索"),
+			"due_before":       str("只看截止日早于该日期的任务 YYYY-MM-DD"),
+			"include_done":     boolean("是否包含已完成，默认 false"),
+			"include_archived": boolean("是否包含已归档，默认 false"),
+			"limit":            num("最多返回多少条，默认 50，最大 200"),
+		}),
+		tool("task_get", "看单个任务的完整信息：状态、截止、优先级、说明和最近进展", map[string]any{
+			"id": str("任务 id"),
+		}, "id"),
 		tool("task_create", "新建任务", map[string]any{
-			"project_id": str("课题 id"), "title": str("任务标题"),
-			"due": str("截止日 YYYY-MM-DD"), "tag": str("标签"),
+			"project_id": str("课题 id"),
+			"title":      str("任务标题，一句话说清要做什么"),
+			"due":        str("截止日 YYYY-MM-DD，可留空"),
+			"tag":        str("标签"),
+			"priority":   num("优先级 0 低 / 1 普通 / 2 高 / 3 紧急，默认 1"),
+			"detail":     str("补充说明或验收标准"),
 		}, "project_id", "title"),
 		tool("task_update", "修改任务状态", map[string]any{
 			"id": str("任务 id"), "status": str("todo / doing / done"),
 		}, "id", "status"),
-		tool("task_timeline", "读取任务的进展时间线", map[string]any{"id": str("任务 id")}),
+		tool("task_edit", "改任务本身的信息，只传要改的字段", map[string]any{
+			"id": str("任务 id"), "title": str("新标题"), "project_id": str("换课题"),
+			"due": str("截止日 YYYY-MM-DD，空串表示清除"), "tag": str("标签"),
+			"priority": num("优先级 0-3"), "detail": str("说明"),
+		}, "id"),
+		tool("task_note_add", "给任务追加一条进展记录，不改状态", map[string]any{
+			"id": str("任务 id"), "content": str("进展内容，写清楚做到哪一步"),
+		}, "id", "content"),
+		tool("task_notes", "读取任务的进展时间线", map[string]any{"id": str("任务 id")}, "id"),
+		tool("task_archive", "归档任务（可在网页归档视图恢复）", map[string]any{
+			"id": str("任务 id"), "restore": boolean("传 true 表示恢复"),
+		}, "id"),
+
+		// ---------------------------------------------------------- 提醒
+		tool("reminder_create", "创建定时提醒，到点走钉钉 / 邮件", map[string]any{
+			"content": str("提醒内容"),
+			"fire_at": str("首次触发，北京时间 YYYY-MM-DD HH:MM"),
+			"repeat":  str("once / daily / weekly / monthly，默认 once"),
+			"task_id": str("可选，关联的任务 id"),
+		}, "content", "fire_at"),
+		tool("reminder_list", "查看提醒及下次触发时间", map[string]any{
+			"status": str("pending / done / cancelled，留空为全部"),
+		}),
+		tool("reminder_cancel", "取消一条提醒", map[string]any{"id": str("提醒 id")}, "id"),
+
+		// ---------------------------------------------------------- 演示
 		tool("deck_list", "列出演示文稿", map[string]any{}),
-		tool("deck_read", "读取一份 deck 的所有页", map[string]any{"id": str("deck id")}, "id"),
-		tool("deck_write_page", "给 deck 追加一页", map[string]any{
-			"id": str("deck id"), "html": str("页面 HTML"), "notes": str("讲稿"),
+		tool("deck_create", "新建演示文稿", map[string]any{
+			"project_id": str("课题 id，留空用第一个课题"),
+			"name":       str("文稿名称"),
+			"date":       str("日期 YYYY-MM-DD，默认今天"),
+			"note":       str("备注"),
+		}, "name"),
+		tool("deck_read", "读取一份 deck 的整份文档（页面 HTML + 讲稿）", map[string]any{
+			"id": str("deck id"),
+		}, "id"),
+		tool("deck_update", "改 deck 的名称、备注、日期", map[string]any{
+			"id": str("deck id"), "name": str("新名称"), "note": str("备注"), "date": str("日期 YYYY-MM-DD"),
+		}, "id"),
+		tool("deck_slides", "列出 deck 的每一页（序号、讲稿、正文摘要）", map[string]any{
+			"id": str("deck id"),
+		}, "id"),
+		tool("deck_slide_read", "读取某一页的完整 HTML 和讲稿", map[string]any{
+			"id": str("deck id"), "ord": num("页码，从 1 开始"),
+		}, "id", "ord"),
+		tool("deck_slide_write", "写一页：ord 为空或超出范围时追加到末尾", map[string]any{
+			"id": str("deck id"), "ord": num("页码，0 或省略表示追加"),
+			"html": str("页面 HTML，一段 <section class=\"slide\">"), "notes": str("讲稿"),
 		}, "id", "html"),
-		tool("meeting_current", "当前/下一次组会", map[string]any{}),
-		tool("meeting_digest", "生成组会摘要", map[string]any{}),
+		tool("deck_slide_delete", "删除某一页", map[string]any{
+			"id": str("deck id"), "ord": num("页码，从 1 开始"),
+		}, "id", "ord"),
+		tool("deck_notes", "读取整份 deck 的讲稿", map[string]any{"id": str("deck id")}, "id"),
+		tool("deck_export", "导出为单文件 HTML，存进文件库并返回下载地址", map[string]any{
+			"id": str("deck id"),
+		}, "id"),
+		tool("deck_delete", "删除整份 deck（含所有页）", map[string]any{"id": str("deck id")}, "id"),
+
+		// ---------------------------------------------------------- 组会
+		tool("meeting_list", "列出组会时段", map[string]any{}),
+		tool("meeting_read", "读取一次组会的详情和材料清单", map[string]any{
+			"id": str("组会 id"),
+		}, "id"),
+		tool("meeting_skip", "跳过这次组会", map[string]any{"id": str("组会 id")}, "id"),
+		tool("meeting_reschedule", "改组会时间", map[string]any{
+			"id": str("组会 id"), "date": str("新日期 YYYY-MM-DD"),
+		}, "id", "date"),
+		tool("meeting_attach", "把 deck 或文件挂到某次组会", map[string]any{
+			"kind": str("deck / file"), "id": str("对象 id"), "period_id": str("组会 id"),
+		}, "kind", "id", "period_id"),
+		tool("meeting_files", "列出某次组会挂着的材料", map[string]any{
+			"id": str("组会 id"),
+		}, "id"),
+
+		// ---------------------------------------------------------- 文件
+		tool("file_list", "列出文件库", map[string]any{}),
+		tool("file_upload", "上传一个文件（base64）", map[string]any{
+			"name": str("文件名，带扩展名"), "content_base64": str("文件内容的 base64"),
+			"mount": str("挂到哪个分类，默认未分类"),
+		}, "name", "content_base64"),
+		tool("file_delete", "从文件库删除一个文件", map[string]any{"id": str("文件 id")}, "id"),
+
+		// ---------------------------------------------------------- Agent / 摘要
+		tool("log_append", "往活动日志记一条", map[string]any{
+			"text": str("内容"), "kind": str("分类，默认 log"),
+		}, "text"),
 		tool("agent_status", "Agent 汇总状态", map[string]any{}),
 		tool("agent_sessions", "列出 Agent 会话", map[string]any{}),
-		tool("file_list", "列出文件库", map[string]any{}),
 		tool("digest", "生成摘要", map[string]any{"range": str("today / week / meeting")}),
 	}
 }
 
-func (s *Server) callTool(name string, args json.RawMessage) (string, bool) {
-	var a map[string]string
-	if len(args) > 0 {
-		_ = json.Unmarshal(args, &a)
+// args 把 MCP 的 arguments 收成好用的取值器。
+type args map[string]any
+
+func (a args) str(k string) string {
+	if v, ok := a[k].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+func (a args) num(k string, def int) int {
+	switch v := a[k].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	}
+	return def
+}
+
+func (a args) bool(k string) bool {
+	if v, ok := a[k].(bool); ok {
+		return v
+	}
+	return false
+}
+
+func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
+	var a args
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &a)
 	}
 	ok := func(v any) (string, bool) {
 		b, _ := json.MarshalIndent(v, "", "  ")
@@ -139,6 +296,9 @@ func (s *Server) callTool(name string, args json.RawMessage) (string, bool) {
 	fail := func(msg string) (string, bool) { return msg, true }
 
 	switch name {
+	case "guide":
+		return mcpGuide, false
+
 	case "project_list":
 		list, err := s.st.Projects()
 		if err != nil {
@@ -146,48 +306,245 @@ func (s *Server) callTool(name string, args json.RawMessage) (string, bool) {
 		}
 		return ok(list)
 
-	case "task_list":
+	// -------------------------------------------------------------- 任务
+	case "task_today":
 		list, err := s.st.Tasks()
 		if err != nil {
 			return fail(err.Error())
 		}
-		if pid := a["project_id"]; pid != "" {
-			filtered := list[:0]
-			for _, t := range list {
-				if t.PID == pid {
-					filtered = append(filtered, t)
-				}
+		today := store.Today()
+		late, due, doing := []model.Task{}, []model.Task{}, []model.Task{}
+		for _, t := range list {
+			if t.Status == "done" {
+				continue
 			}
-			list = filtered
+			switch {
+			case t.Due != "" && t.Due < today:
+				late = append(late, t)
+			case t.Due == today:
+				due = append(due, t)
+			}
+			if t.Status == "doing" {
+				doing = append(doing, t)
+			}
 		}
-		return ok(list)
+		return ok(map[string]any{
+			"today": today, "late": late, "due_today": due, "doing": doing,
+			"counts": map[string]int{"late": len(late), "today": len(due), "doing": len(doing)},
+		})
+
+	case "task_list":
+		list, err := s.st.Tasks()
+		if a.bool("include_archived") {
+			list, err = s.st.TasksAll()
+		}
+		if err != nil {
+			return fail(err.Error())
+		}
+		includeDone := a.bool("include_done")
+		statuses := map[string]bool{}
+		for _, s := range strings.Split(a.str("status"), ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				statuses[s] = true
+			}
+		}
+		query := strings.ToLower(a.str("query"))
+		dueBefore := a.str("due_before")
+		limit := a.num("limit", 50)
+		if limit <= 0 {
+			limit = 50
+		}
+		if limit > 200 {
+			limit = 200
+		}
+		pid := a.str("project_id")
+		out := []model.Task{}
+		for _, t := range list {
+			if len(statuses) > 0 && !statuses[t.Status] {
+				continue
+			}
+			if len(statuses) == 0 && !includeDone && t.Status == "done" {
+				continue
+			}
+			if pid != "" && t.PID != pid {
+				continue
+			}
+			if dueBefore != "" && (t.Due == "" || t.Due >= dueBefore) {
+				continue
+			}
+			if query != "" && !strings.Contains(strings.ToLower(t.Title+" "+t.Tag+" "+t.Detail), query) {
+				continue
+			}
+			out = append(out, t)
+			if len(out) >= limit {
+				break
+			}
+		}
+		return ok(out)
+
+	case "task_get":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		t, err := s.st.TaskByID(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		notes, _ := s.st.TaskNotes(id)
+		return ok(map[string]any{"task": t, "notes": notes})
 
 	case "task_create":
-		if a["project_id"] == "" || a["title"] == "" {
+		pid, title := a.str("project_id"), a.str("title")
+		if pid == "" || title == "" {
 			return fail("project_id 和 title 必填")
 		}
-		t, err := s.st.CreateTask(a["project_id"], a["title"], a["due"], a["tag"])
+		priority := a.num("priority", 1)
+		if priority < 0 || priority > 3 {
+			return fail("priority 取 0-3")
+		}
+		t, err := s.st.CreateTaskEx(pid, title, a.str("due"), a.str("tag"), a.str("detail"), priority)
 		if err != nil {
 			return fail(err.Error())
 		}
 		s.st.AddEvent("task", t.Title, "AI 新建任务："+t.Title, "MCP", "")
+		s.st.AddActivity("task", t.Title, "MCP 新建", "MCP")
 		s.hub.Broadcast("tasks")
 		return ok(t)
 
 	case "task_update":
-		if a["id"] == "" || a["status"] == "" {
+		id, status := a.str("id"), a.str("status")
+		if id == "" || status == "" {
 			return fail("id 和 status 必填")
 		}
-		if err := s.st.SetTaskStatus(a["id"], a["status"]); err != nil {
+		if status != "todo" && status != "doing" && status != "done" {
+			return fail("status 只能是 todo / doing / done")
+		}
+		if err := s.st.SetTaskStatus(id, status); err != nil {
 			return fail(err.Error())
 		}
-		s.st.AddActivity("task", s.st.TaskTitle(a["id"]), "MCP 改为 "+a["status"], "MCP")
+		s.st.AddTaskNote(id, "状态改为 "+status)
+		s.st.AddActivity("task", s.st.TaskTitle(id), "MCP 改为 "+status, "MCP")
 		s.hub.Broadcast("tasks")
 		return ok(map[string]string{"ok": "true"})
 
-	case "task_timeline":
-		return fail("时间线按任务聚合，请用 task_list 读取当前状态")
+	case "task_edit":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		var p store.TaskPatch
+		if v, has := a["title"]; has {
+			sv := fmt.Sprint(v)
+			p.Title = &sv
+		}
+		if v, has := a["project_id"]; has {
+			sv := fmt.Sprint(v)
+			p.PID = &sv
+		}
+		if v, has := a["due"]; has {
+			sv := fmt.Sprint(v)
+			p.Due = &sv
+		}
+		if v, has := a["tag"]; has {
+			sv := fmt.Sprint(v)
+			p.Tag = &sv
+		}
+		if v, has := a["detail"]; has {
+			sv := fmt.Sprint(v)
+			p.Detail = &sv
+		}
+		if _, has := a["priority"]; has {
+			pv := a.num("priority", 1)
+			p.Priority = &pv
+		}
+		if err := s.st.UpdateTaskFields(id, p); err != nil {
+			return fail(err.Error())
+		}
+		t, err := s.st.TaskByID(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("tasks")
+		return ok(t)
 
+	case "task_note_add":
+		id, content := a.str("id"), a.str("content")
+		if id == "" || content == "" {
+			return fail("id 和 content 必填")
+		}
+		if err := s.st.AddTaskNote(id, content); err != nil {
+			return fail(err.Error())
+		}
+		s.st.AddActivity("task", s.st.TaskTitle(id), "进展："+content, "MCP")
+		s.hub.Broadcast("tasks")
+		return ok(map[string]string{"ok": "true"})
+
+	case "task_notes":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		notes, err := s.st.TaskNotes(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(notes)
+
+	case "task_archive":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		on := !a.bool("restore")
+		if err := s.st.ArchiveTask(id, on); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("tasks")
+		word := "归档"
+		if !on {
+			word = "恢复"
+		}
+		return ok(map[string]string{"ok": word})
+
+	// -------------------------------------------------------------- 提醒
+	case "reminder_create":
+		content, fireAt := a.str("content"), a.str("fire_at")
+		if content == "" || fireAt == "" {
+			return fail("content 和 fire_at 必填")
+		}
+		if _, err := time.ParseInLocation(store.ReminderTime, fireAt, store.CST); err != nil {
+			return fail("fire_at 格式要 YYYY-MM-DD HH:MM")
+		}
+		repeat := a.str("repeat")
+		if repeat != "" && repeat != "once" && repeat != "daily" && repeat != "weekly" && repeat != "monthly" {
+			return fail("repeat 只能是 once / daily / weekly / monthly")
+		}
+		r, err := s.st.CreateReminder(content, fireAt, repeat, a.str("task_id"))
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.st.AddActivity("reminder", content, "设定 "+fireAt, "MCP")
+		return ok(r)
+
+	case "reminder_list":
+		list, err := s.st.Reminders(a.str("status"))
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(list)
+
+	case "reminder_cancel":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		if err := s.st.CancelReminder(id); err != nil {
+			return fail(err.Error())
+		}
+		return ok(map[string]string{"ok": "true"})
+
+	// -------------------------------------------------------------- 演示
 	case "deck_list":
 		list, err := s.st.Decks()
 		if err != nil {
@@ -195,51 +552,298 @@ func (s *Server) callTool(name string, args json.RawMessage) (string, bool) {
 		}
 		return ok(list)
 
-	case "deck_read":
-		if a["id"] == "" {
-			return fail("id 必填")
+	case "deck_create":
+		name := a.str("name")
+		if name == "" {
+			return fail("name 必填")
 		}
-		pages, err := s.st.DeckPages(a["id"])
+		date := a.str("date")
+		if date == "" {
+			date = store.Today()
+		}
+		pid := a.str("project_id")
+		if pid == "" {
+			if list, err := s.st.Projects(); err == nil && len(list) > 0 {
+				pid = list[0].ID
+			}
+		}
+		d, err := s.st.CreateDeck(pid, name)
 		if err != nil {
 			return fail(err.Error())
 		}
-		return ok(pages)
-
-	case "deck_write_page":
-		if a["id"] == "" || a["html"] == "" {
-			return fail("id 和 html 必填")
-		}
-		if err := s.st.AddDeckPage(a["id"], a["html"], a["notes"]); err != nil {
+		if err := s.st.UpdateDeckMeta(d.ID, name, a.str("note"), date); err != nil {
 			return fail(err.Error())
 		}
-		s.st.AddEvent("deck", a["id"], "AI 追加一页", "MCP", "is-done")
+		s.st.AddActivity("deck", name, "MCP 新建", "MCP")
+		s.hub.Broadcast("decks")
+		return ok(map[string]string{"id": d.ID, "name": name, "date": date})
+
+	case "deck_read":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(doc)
+
+	case "deck_update":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		if err := s.st.UpdateDeckMeta(id, a.str("name"), a.str("note"), a.str("date")); err != nil {
+			return fail(err.Error())
+		}
 		s.hub.Broadcast("decks")
 		return ok(map[string]string{"ok": "true"})
 
-	case "meeting_current":
+	case "deck_slides":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		out := make([]map[string]any, 0, len(doc.Pages))
+		for _, p := range doc.Pages {
+			out = append(out, map[string]any{
+				"ord": p.Ord, "notes": p.Notes, "excerpt": excerpt(p.HTML, 120),
+			})
+		}
+		return ok(out)
+
+	case "deck_slide_read":
+		id, ord := a.str("id"), a.num("ord", 0)
+		if id == "" || ord <= 0 {
+			return fail("id 和 ord 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if ord > len(doc.Pages) {
+			return fail(fmt.Sprintf("没有第 %d 页，共 %d 页", ord, len(doc.Pages)))
+		}
+		return ok(doc.Pages[ord-1])
+
+	case "deck_slide_write":
+		id, html := a.str("id"), a.str("html")
+		if id == "" || html == "" {
+			return fail("id 和 html 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		ord := a.num("ord", 0)
+		page := model.DeckPage{HTML: html, Notes: a.str("notes")}
+		if ord <= 0 || ord > len(doc.Pages) {
+			doc.Pages = append(doc.Pages, page)
+			ord = len(doc.Pages)
+		} else {
+			doc.Pages[ord-1] = page
+		}
+		rev, err := s.st.SaveDeckDoc(id, doc)
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.st.AddEvent("deck", s.st.DeckName(id), fmt.Sprintf("AI 写入第 %d 页", ord), "MCP", "is-done")
+		s.hub.Broadcast("decks")
+		return ok(map[string]any{"ok": true, "ord": ord, "rev": rev})
+
+	case "deck_slide_delete":
+		id, ord := a.str("id"), a.num("ord", 0)
+		if id == "" || ord <= 0 {
+			return fail("id 和 ord 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if ord > len(doc.Pages) {
+			return fail(fmt.Sprintf("没有第 %d 页，共 %d 页", ord, len(doc.Pages)))
+		}
+		if len(doc.Pages) == 1 {
+			return fail("最后一页不能删，直接 deck_delete 删整份")
+		}
+		doc.Pages = append(doc.Pages[:ord-1], doc.Pages[ord:]...)
+		rev, err := s.st.SaveDeckDoc(id, doc)
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("decks")
+		return ok(map[string]any{"ok": true, "pages": len(doc.Pages), "rev": rev})
+
+	case "deck_notes":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		out := make([]map[string]any, 0, len(doc.Pages))
+		for _, p := range doc.Pages {
+			out = append(out, map[string]any{"ord": p.Ord, "notes": p.Notes})
+		}
+		return ok(out)
+
+	case "deck_export":
+		return s.exportDeck(a.str("id"))
+
+	case "deck_delete":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		if err := s.st.DeleteDeck(id); err != nil {
+			return fail(err.Error())
+		}
+		s.st.AddActivity("deck", id, "MCP 删除", "MCP")
+		s.hub.Broadcast("decks")
+		return ok(map[string]string{"ok": "true"})
+
+	// -------------------------------------------------------------- 组会
+	case "meeting_list":
+		list, err := s.st.Meetings()
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(list)
+
+	case "meeting_read":
+		id := a.str("id")
 		list, err := s.st.Meetings()
 		if err != nil {
 			return fail(err.Error())
 		}
 		for _, m := range list {
-			if m.State == "upcoming" {
+			if m.ID == id {
 				return ok(m)
 			}
 		}
-		return ok(map[string]string{"state": "none"})
+		return fail("没有这个组会：" + id)
 
-	case "meeting_digest", "digest":
-		b, err := s.st.Bootstrap()
+	case "meeting_skip":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		if err := s.st.SetPeriodState(id, "archived"); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("meetings")
+		return ok(map[string]string{"ok": "true"})
+
+	case "meeting_reschedule":
+		id, date := a.str("id"), a.str("date")
+		if id == "" || date == "" {
+			return fail("id 和 date 必填")
+		}
+		if _, err := time.ParseInLocation("2006-01-02", date, store.CST); err != nil {
+			return fail("date 格式要 YYYY-MM-DD")
+		}
+		if err := s.st.SetPeriodAt(id, date); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("meetings")
+		return ok(map[string]string{"ok": "true"})
+
+	// -------------------------------------------------------------- 文件
+	case "log_append":
+		text := a.str("text")
+		if text == "" {
+			return fail("text 必填")
+		}
+		kind := a.str("kind")
+		if kind == "" {
+			kind = "log"
+		}
+		s.st.AddEvent(kind, "", text, "MCP", "")
+		s.st.AddActivity(kind, text, "", "MCP")
+		s.hub.Broadcast("events")
+		return ok(map[string]string{"ok": "true"})
+
+	case "meeting_attach":
+		kind, id, pid := a.str("kind"), a.str("id"), a.str("period_id")
+		if kind == "" || id == "" || pid == "" {
+			return fail("kind / id / period_id 必填")
+		}
+		switch kind {
+		case "deck":
+			if err := s.st.SetDeckPeriod(id, pid); err != nil {
+				return fail(err.Error())
+			}
+		case "file":
+			if err := s.st.SetFilePeriod(id, pid); err != nil {
+				return fail(err.Error())
+			}
+		default:
+			return fail("kind 只能是 deck / file")
+		}
+		s.hub.Broadcast("meetings")
+		return ok(map[string]string{"ok": "true"})
+
+	case "meeting_files":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		list, err := s.st.FilesByPeriod(id)
 		if err != nil {
 			return fail(err.Error())
 		}
-		rangeKey := a["range"]
-		if name == "meeting_digest" || rangeKey == "" {
-			rangeKey = "meeting"
-		}
-		d := digest.Build(b, rangeKey)
-		return ok(d)
+		return ok(list)
 
+	case "file_list":
+		list, err := s.st.Files()
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(list)
+
+	case "file_upload":
+		name, b64 := a.str("name"), a.str("content_base64")
+		if name == "" || b64 == "" {
+			return fail("name 和 content_base64 必填")
+		}
+		if i := strings.Index(b64, ","); strings.HasPrefix(b64, "data:") && i > 0 {
+			b64 = b64[i+1:]
+		}
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return fail("content_base64 解码失败")
+		}
+		if len(data) > 64<<20 {
+			return fail("文件不能超过 64MB")
+		}
+		id, err := s.saveFile(name, a.str("mount"), data)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(map[string]string{"id": id})
+
+	case "file_delete":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		if _, p, err := s.st.FilePath(id); err == nil && p != "" {
+			_ = os.Remove(p)
+		}
+		if err := s.st.DeleteFile(id); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("files")
+		return ok(map[string]string{"ok": "true"})
+
+	// -------------------------------------------------------------- Agent / 摘要
 	case "agent_status":
 		list, err := s.st.Sessions()
 		if err != nil {
@@ -261,13 +865,115 @@ func (s *Server) callTool(name string, args json.RawMessage) (string, bool) {
 		}
 		return ok(list)
 
-	case "file_list":
-		list, err := s.st.Files()
+	case "meeting_digest", "digest":
+		b, err := s.st.Bootstrap()
 		if err != nil {
 			return fail(err.Error())
 		}
-		return ok(list)
+		rangeKey := a.str("range")
+		if name == "meeting_digest" || rangeKey == "" {
+			rangeKey = "meeting"
+		}
+		d := digest.Build(b, rangeKey)
+		return ok(d)
 	}
 
 	return fail("未知工具：" + name)
+}
+
+// exportDeck 把 deck 拼成一个自带样式的单文件 HTML，存进文件库。
+func (s *Server) exportDeck(id string) (string, bool) {
+	if id == "" {
+		return "id 必填", true
+	}
+	doc, err := s.st.DeckDoc(id)
+	if err != nil {
+		return err.Error(), true
+	}
+	if len(doc.Pages) == 0 {
+		return "这份 deck 还没有页", true
+	}
+
+	var css strings.Builder
+	for _, name := range []string{"assets/css/tokens.css", "assets/css/deck.css"} {
+		if b, err := fs.ReadFile(s.web, name); err == nil {
+			css.Write(b)
+			css.WriteString("\n")
+		}
+	}
+
+	var pages strings.Builder
+	for _, p := range doc.Pages {
+		pages.WriteString(p.HTML)
+		pages.WriteString("\n")
+	}
+
+	html := "<!DOCTYPE html>\n<html lang=\"zh-CN\" data-theme=\"default\">\n<head>\n" +
+		"<meta charset=\"utf-8\">\n" +
+		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
+		"<title>" + htmlEscape(doc.Name) + "</title>\n" +
+		"<style>" + css.String() + "</style>\n" +
+		"<style>" + doc.Styles + "</style>\n" +
+		"</head>\n<body>\n<div class=\"viewer\">\n" + pages.String() + "</div>\n</body>\n</html>\n"
+
+	name := safeFileName(doc.Name) + ".html"
+	fileID, err := s.saveFile(name, "导出", []byte(html))
+	if err != nil {
+		return err.Error(), true
+	}
+	s.st.AddActivity("deck", doc.Name, "导出 HTML", "MCP")
+	return fmt.Sprintf("已导出：%s\n文件 id：%s\n下载地址：/api/files/%s?dl=1", name, fileID, fileID), false
+}
+
+// saveFile 与上传接口共用一套落盘规则。
+func (s *Server) saveFile(name, mount string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
+	kind := ext
+	if kind == "" {
+		kind = "bin"
+	}
+	dst := filepath.Join(s.st.FilesDir, sha+"."+kind)
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return "", err
+	}
+	if mount == "" {
+		mount = "未分类"
+	}
+	id, err := s.st.AddFile(fileMeta(name, kind, mount, "MCP"), int64(len(data)), sha, dst, "")
+	if err != nil {
+		return "", err
+	}
+	s.hub.Broadcast("files")
+	return id, nil
+}
+
+func excerpt(html string, n int) string {
+	text := html
+	if i := strings.Index(text, ">"); i >= 0 {
+		text = text[i+1:]
+	}
+	text = strings.NewReplacer("<", " ", ">", " ", "\n", " ", "\t", " ").Replace(text)
+	text = strings.Join(strings.Fields(text), " ")
+	r := []rune(text)
+	if len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return text
+}
+
+func htmlEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;").Replace(s)
+}
+
+func safeFileName(s string) string {
+	bad := []string{"\\", "/", ":", "*", "?", "\"", "<", ">", "|"}
+	for _, b := range bad {
+		s = strings.ReplaceAll(s, b, "_")
+	}
+	if s == "" {
+		s = "deck"
+	}
+	return s
 }
