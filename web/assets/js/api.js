@@ -150,8 +150,14 @@ RD.api = (function(){
     if (isDesktop()) return; // 桌面端由外壳发系统通知
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const what = s.state === 'wait' ? '等待确认' : s.state === 'done' ? '已完成' : '出错';
-    const n = new Notification('Cairn · ' + (s.tool || 'agent'), {
-      body: (s.name || '') + ' · ' + what,
+    const tool = s.tool || 'agent';
+    const prefix = tool + ' · ';
+    const full = s.name || '';
+    const project = full.indexOf(prefix) === 0 ? full.slice(prefix.length) : full;
+    // 标题已经带工具了，正文只写机器 + 项目，别把工具再念一遍
+    const place = [s.device, project].filter(Boolean).join(' · ');
+    const n = new Notification('Cairn · ' + tool, {
+      body: place + ' · ' + what,
       tag: 'cairn-' + s.id
     });
     n.onclick = function(){
