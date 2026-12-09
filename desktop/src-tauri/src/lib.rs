@@ -32,6 +32,13 @@ struct Config {
     /// 远程入口的访问令牌，本地入口自动从 data/token.txt 读
     #[serde(default)]
     remote_token: String,
+    /// 启动时是否打开看板窗口；关掉就只留托盘和浮窗
+    #[serde(default = "default_true")]
+    show_window: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -41,6 +48,7 @@ impl Default for Config {
             remote_url: String::new(),
             port: 20114,
             remote_token: String::new(),
+            show_window: true,
         }
     }
 }
@@ -227,6 +235,12 @@ fn open_main(app: &AppHandle) {
         .build();
 }
 
+/// 建窗口不能在 IPC / 事件线程上同步做，否则窗口停在 about:blank 且调用不返回。
+fn open_main_async(app: &AppHandle) {
+    let a = app.clone();
+    std::thread::spawn(move || open_main(&a));
+}
+
 /// 页面启动时问一次：接口地址、令牌、当前入口。
 #[derive(Serialize)]
 struct BootInfo {
@@ -403,7 +417,7 @@ fn set_mode(app: AppHandle, mode: String) {
 
 #[tauri::command]
 fn open_dashboard(app: AppHandle) {
-    open_main(&app);
+    open_main_async(&app);
 }
 
 #[tauri::command]
@@ -434,11 +448,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            // 开机拉起时带上标记，启动后只留托盘和浮窗，不弹主窗口
-            Some(vec!["--autostart"]),
-        ))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
             boot_info,
             get_config,
@@ -469,18 +479,19 @@ pub fn run() {
             });
             let handle = app.handle().clone();
 
-            // 开机自启拉起时只到托盘，开窗口交给用户自己点
-            let from_boot = std::env::args().any(|a| a == "--autostart");
-
-            // 1) 决定入口 → 起服务 → 开主窗口
-            let mode = handle.state::<AppState>().cfg.lock().unwrap().mode.clone();
+            // 1) 决定入口 → 起服务 → 按配置决定要不要开主窗口
+            let (mode, show_window) = {
+                let st = handle.state::<AppState>();
+                let cfg = st.cfg.lock().unwrap();
+                (cfg.mode.clone(), cfg.show_window)
+            };
             let base = if mode == "remote" {
                 handle.state::<AppState>().cfg.lock().unwrap().remote_url.clone()
             } else {
                 start_local(&handle.state::<AppState>())
             };
             *handle.state::<AppState>().base.lock().unwrap() = base.clone();
-            if !from_boot {
+            if show_window {
                 open_main(&handle);
             }
 
@@ -561,7 +572,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => {
-                        open_main(app);
+                        open_main_async(app);
                     }
                     "overlay" => {
                         if let Some(w) = app.get_webview_window("overlay") {
@@ -602,7 +613,7 @@ pub fn run() {
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
-                        open_main(tray.app_handle());
+                        open_main_async(tray.app_handle());
                     }
                 })
                 .build(&handle)?;

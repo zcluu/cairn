@@ -18,6 +18,8 @@
     url: document.getElementById("url"),
     token: document.getElementById("token"),
     autostart: document.getElementById("autostart"),
+    uiWindow: document.querySelector('input[name="ui"][value="window"]'),
+    uiSilent: document.querySelector('input[name="ui"][value="silent"]'),
     showToken: document.getElementById("show-token"),
     state: document.getElementById("state"),
     save: document.getElementById("save"),
@@ -40,6 +42,12 @@
     els.remoteSec.hidden = m !== "remote";
   }
 
+  function paintUi() {
+    [els.uiWindow, els.uiSilent].forEach(function (input) {
+      input.closest("label").classList.toggle("is-on", input.checked);
+    });
+  }
+
   function say(text, cls) {
     els.state.textContent = text || "";
     els.state.className = "state" + (cls ? " is-" + cls : "");
@@ -58,7 +66,9 @@
       els.port.value = c.port || 20114;
       els.url.value = c.remote_url || "";
       els.token.value = c.remote_token || "";
+      (c.show_window === false ? els.uiSilent : els.uiWindow).checked = true;
       paintMode();
+      paintUi();
       say("");
     }).catch(function (e) {
       say("读取配置失败：" + e, "err");
@@ -86,6 +96,7 @@
     say("保存中…");
 
     var wantAuto = !!els.autostart.checked;
+    var showWindow = els.uiWindow.checked;
     var autoStep = wantAuto === autoOn
       ? Promise.resolve(wantAuto)
       : invoke("set_autostart", { enabled: wantAuto });
@@ -96,7 +107,8 @@
           mode: m,
           remote_url: url,
           port: port,
-          remote_token: token
+          remote_token: token,
+          show_window: showWindow
         }
       });
     }).then(function (applied) {
@@ -110,6 +122,8 @@
 
   els.local.querySelector("input").addEventListener("change", paintMode);
   els.remote.querySelector("input").addEventListener("change", paintMode);
+  els.uiWindow.addEventListener("change", paintUi);
+  els.uiSilent.addEventListener("change", paintUi);
 
   els.showToken.addEventListener("click", function () {
     var hidden = els.token.type === "password";

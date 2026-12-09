@@ -36,13 +36,17 @@
 
   <section class="sec">
     <div class="sec-title">启动</div>
-    <label class="check" for="autostart">
+    <label class="check">
       <input id="autostart" type="checkbox">
-      <span class="c-body">
-        <b>开机自启动</b>
-        <i>登录系统后自动运行，只留托盘和浮窗，不弹看板</i>
-      </span>
+      <b>开机自启动</b>
     </label>
+    <div class="seg-line">
+      <span class="seg-label">启动时</span>
+      <div class="seg">
+        <label><input type="radio" name="ui" value="window"><span>有界面</span></label>
+        <label><input type="radio" name="ui" value="silent"><span>无界面</span></label>
+      </div>
+    </div>
   </section>
 
   <section class="sec" data-sec="local">
