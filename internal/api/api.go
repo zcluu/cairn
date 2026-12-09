@@ -620,6 +620,7 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		Cmd       string `json:"cmd"`
 		State     string `json:"state"`
 		Tokens    string `json:"tokens"`
+		Device    string `json:"device"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
@@ -633,7 +634,7 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		body.State = "work"
 	}
 
-	if _, err := s.st.UpsertSession(body.Tool, body.SessionID, body.Name, body.Cmd, body.State, body.Tokens); err != nil {
+	if _, err := s.st.UpsertSession(body.Tool, body.SessionID, body.Name, body.Cmd, body.State, body.Tokens, body.Device); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -14,9 +14,13 @@ type LiveSession struct {
 	Tool  string `json:"tool"`
 	Name  string `json:"name"`
 	State string `json:"state"`
-	Age   string `json:"age"`
+	// Device 是哪台机器在跑，背屏靠它把同一个工具拆成多个徽章
+	Device string `json:"device,omitempty"`
+	Age    string `json:"age"`
 	// Last 距最近一次上报多久，浮窗用它标"最后一次调度"
 	Last string `json:"last"`
+	// Seen 最近一次上报的 unix 秒
+	Seen int64 `json:"seen"`
 }
 
 type Live struct {
@@ -31,6 +35,9 @@ type Live struct {
 	Due       string        `json:"due"`
 	Sessions  []LiveSession `json:"sessions"`
 	Completed []string      `json:"completed"` // 最近完成的会话，不受浮窗五条上限影响
+	// 背屏用：工具 → 设备 → 状态 / 最近上报
+	ProviderDevices map[string]map[string]string `json:"provider_devices"`
+	DeviceSeen      map[string]map[string]int64  `json:"provider_device_seen"`
 }
 
 // shortAge 把时间差压成 3m / 2h / 1d，浮窗一行放得下。
@@ -61,7 +68,8 @@ const (
 )
 
 func (s *Store) AgentLive() Live {
-	l := Live{Sessions: []LiveSession{}, Completed: []string{}}
+	l := Live{Sessions: []LiveSession{}, Completed: []string{},
+		ProviderDevices: map[string]map[string]string{}, DeviceSeen: map[string]map[string]int64{}}
 	cutoff := Now().Add(-doneTTL).Format(time.RFC3339)
 	if rows, err := s.DB.Query(`SELECT name FROM agent_sessions WHERE state='done'
 		AND COALESCE(NULLIF(ended_at,''),started_at) >= ?`, cutoff); err == nil {
@@ -74,7 +82,7 @@ func (s *Store) AgentLive() Live {
 		rows.Close()
 	}
 
-	rows, err := s.DB.Query(`SELECT COALESCE(tool,''), name, state, started_at, COALESCE(ended_at,'')
+	rows, err := s.DB.Query(`SELECT COALESCE(tool,''), name, state, started_at, COALESCE(ended_at,''), COALESCE(device,'')
 		FROM agent_sessions
 		ORDER BY CASE state WHEN 'err' THEN 0 WHEN 'wait' THEN 1 WHEN 'work' THEN 2 ELSE 3 END,
 		         started_at DESC LIMIT 24`)
@@ -90,8 +98,8 @@ func (s *Store) AgentLive() Live {
 		now := Now()
 
 		for rows.Next() {
-			var tool, name, st, started, ended string
-			if err := rows.Scan(&tool, &name, &st, &started, &ended); err != nil {
+			var tool, name, st, started, ended, device string
+			if err := rows.Scan(&tool, &name, &st, &started, &ended, &device); err != nil {
 				continue
 			}
 
@@ -142,7 +150,21 @@ func (s *Store) AgentLive() Live {
 				age = shortAge(t.In(CST))
 			}
 			if len(l.Sessions) < 5 {
-				l.Sessions = append(l.Sessions, LiveSession{Tool: tool, Name: name, State: st, Age: age, Last: shortAge(at.In(CST))})
+				l.Sessions = append(l.Sessions, LiveSession{Tool: tool, Name: name, State: st, Device: device,
+					Age: age, Last: shortAge(at.In(CST)), Seen: at.Unix()})
+			}
+			// 背屏按「工具 + 机器」拆徽章；同一个键取最紧急的那个状态
+			if device != "" {
+				if _, ok := l.ProviderDevices[tool]; !ok {
+					l.ProviderDevices[tool] = map[string]string{}
+				}
+				if _, ok := l.DeviceSeen[tool]; !ok {
+					l.DeviceSeen[tool] = map[string]int64{}
+				}
+				if _, seen := l.ProviderDevices[tool][device]; !seen {
+					l.ProviderDevices[tool][device] = st
+					l.DeviceSeen[tool][device] = at.Unix()
+				}
 			}
 		}
 		if best == "" {

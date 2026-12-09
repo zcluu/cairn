@@ -121,6 +121,16 @@ def session_key(payload):
     return sid
 
 
+def device_name():
+    """哪台机器在跑：背屏靠它把同一个 agent 拆成多个徽章。
+
+    原来是 mi-rear-pet 自己配的 device，迁移后默认用主机名，
+    想改名就设 CAIRN_DEVICE。
+    """
+    name = os.environ.get("CAIRN_DEVICE", "").strip() or socket.gethostname().split(".")[0]
+    return name[:32]
+
+
 def send(body):
     """真正发请求的那一半，在独立进程里跑。"""
     url, token = load_cfg()
@@ -174,6 +184,7 @@ def run_hook(harness):
         "name": session_name(harness, payload),
         "cmd": "",
         "state": EVENT_STATE.get(event, "work"),
+        "device": device_name(),
     }
 
     try:

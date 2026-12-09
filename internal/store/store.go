@@ -125,6 +125,7 @@ func (s *Store) migrate() error {
 	// 老库补列：加过就跳过
 	for _, c := range []struct{ table, col, def string }{
 		{"agent_sessions", "external_id", "TEXT NOT NULL DEFAULT ''"},
+		{"agent_sessions", "device", "TEXT NOT NULL DEFAULT ''"},
 		{"tasks", "priority", "INTEGER DEFAULT 1"},
 		{"tasks", "detail", "TEXT DEFAULT ''"},
 		{"tasks", "archived", "INTEGER DEFAULT 0"},

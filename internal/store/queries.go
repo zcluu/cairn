@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -344,6 +345,11 @@ func (s *Store) Sessions() ([]model.Session, error) {
 		}
 		out = append(out, x)
 	}
+	// 有的行是在读的时候才降级成 done 的，重新排一次，别让它顶在最前面
+	rank := map[string]int{"work": 0, "wait": 1, "err": 2, "done": 3}
+	sort.SliceStable(out, func(i, j int) bool {
+		return rank[out[i].State] < rank[out[j].State]
+	})
 	return out, rows.Err()
 }
 
@@ -574,7 +580,7 @@ func (s *Store) AddActivity(kind, obj, detail, source string) error {
 }
 
 // 旧 hook 没有外部 ID，只在同工具的旧会话里按名称匹配。
-func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string) (*model.Session, error) {
+func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens, device string) (*model.Session, error) {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return nil, err
@@ -603,14 +609,16 @@ func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string)
 	}
 	if err == sql.ErrNoRows {
 		id = NewID("s")
-		_, err = tx.Exec(`INSERT INTO agent_sessions(id,tool,external_id,name,cmd,state,started_at,tokens,duration)
-			VALUES(?,?,?,?,?,?,?,?,'')`, id, tool, externalID, name, cmd, state, now, tokens)
+		_, err = tx.Exec(`INSERT INTO agent_sessions(id,tool,external_id,name,cmd,state,started_at,tokens,duration,device)
+			VALUES(?,?,?,?,?,?,?,?,'',?)`, id, tool, externalID, name, cmd, state, now, tokens, device)
 	} else if err == nil {
 		// ended_at 一律写当前时间：
 		// 终态时它是完成时间，活跃时它是心跳——浮窗靠它判断这条会话还活着没有。
 		end := now
-		_, err = tx.Exec(`UPDATE agent_sessions SET state=?, ended_at=?, tokens=?, name=? WHERE id=?`,
-			state, end, tokens, name, id)
+		// device 由老 hook 升级上来时可能是空的，别把已有的机器名冲掉
+		_, err = tx.Exec(`UPDATE agent_sessions SET state=?, ended_at=?, tokens=?, name=?,
+			device=CASE WHEN ?='' THEN device ELSE ? END WHERE id=?`,
+			state, end, tokens, name, device, device, id)
 	}
 	if err != nil {
 		return nil, err

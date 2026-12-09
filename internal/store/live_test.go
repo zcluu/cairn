@@ -17,7 +17,7 @@ func TestAlertCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range [][2]string{{"A", "wait"}, {"B", "wait"}, {"B", "wait"}, {"B", "done"}, {"B", "idle"}, {"A", "err"}} {
-		if _, err := s.UpsertSession("tool", p[0], "same", "", p[1], ""); err != nil {
+		if _, err := s.UpsertSession("tool", p[0], "same", "", p[1], "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -42,12 +42,12 @@ func TestSessionIdentity(t *testing.T) {
 	defer s.Close()
 	ids := map[string]bool{}
 	for _, key := range [][2]string{{"one", "a"}, {"one", "b"}, {"two", "a"}, {"three", ""}} {
-		row, err := s.UpsertSession(key[0], key[1], "same project", "", "work", "")
+		row, err := s.UpsertSession(key[0], key[1], "same project", "", "work", "", "")
 		if err != nil || ids[row.ID] {
 			t.Fatalf("identity collision: %v", err)
 		}
 		ids[row.ID] = true
-		again, err := s.UpsertSession(key[0], key[1], "same project", "", "done", "")
+		again, err := s.UpsertSession(key[0], key[1], "same project", "", "done", "", "")
 		if err != nil || again.ID != row.ID {
 			t.Fatalf("unstable identity: %v", err)
 		}
@@ -60,11 +60,11 @@ func TestAdoptsLegacySessionOnFirstExternalID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	legacy, err := s.UpsertSession("codebuddy", "", "same project", "", "work", "")
+	legacy, err := s.UpsertSession("codebuddy", "", "same project", "", "work", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := s.UpsertSession("codebuddy", "ext-1", "same project", "", "work", "")
+	row, err := s.UpsertSession("codebuddy", "ext-1", "same project", "", "work", "", "")
 	if err != nil || row.ID != legacy.ID {
 		t.Fatalf("legacy row not adopted: %v %v", row, err)
 	}
@@ -78,7 +78,7 @@ func TestAdoptsLegacySessionOnFirstExternalID(t *testing.T) {
 		Now().Add(-time.Hour).Format(time.RFC3339), legacy.ID); err != nil {
 		t.Fatal(err)
 	}
-	next, err := s.UpsertSession("codebuddy", "ext-2", "same project", "", "work", "")
+	next, err := s.UpsertSession("codebuddy", "ext-2", "same project", "", "work", "", "")
 	if err != nil || next.ID == legacy.ID {
 		t.Fatalf("stale legacy row must not be adopted: %v %v", next, err)
 	}
@@ -90,12 +90,12 @@ func TestAnonymousEventJoinsLiveSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	row, err := s.UpsertSession("codebuddy", "ext-1", "same project", "", "work", "")
+	row, err := s.UpsertSession("codebuddy", "ext-1", "same project", "", "work", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// 同一段对话里不带 ID 的事件要回到这条会话上，而不是另起一条
-	again, err := s.UpsertSession("codebuddy", "", "same project", "", "wait", "")
+	again, err := s.UpsertSession("codebuddy", "", "same project", "", "wait", "", "")
 	if err != nil || again.ID != row.ID {
 		t.Fatalf("anonymous event opened a second session: %v %v", again, err)
 	}
@@ -111,7 +111,7 @@ func TestStaleWorkIsNotRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	row, err := s.UpsertSession("codebuddy", "", "forgotten", "", "work", "")
+	row, err := s.UpsertSession("codebuddy", "", "forgotten", "", "work", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +132,12 @@ func TestRecentCompletionWhileOtherSessionsWait(t *testing.T) {
 	}
 	defer s.DB.Close()
 	for i := 0; i < 25; i++ {
-		if _, err := s.UpsertSession("test", "", strconv.Itoa(i), "", "wait", ""); err != nil {
+		if _, err := s.UpsertSession("test", "", strconv.Itoa(i), "", "wait", "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, state := range []string{"work", "done"} {
-		if _, err := s.UpsertSession("test", "", "finished", "", state, ""); err != nil {
+		if _, err := s.UpsertSession("test", "", "finished", "", state, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -150,5 +150,27 @@ func TestRecentCompletionWhileOtherSessionsWait(t *testing.T) {
 	}
 	if done := s.AgentLive().Completed; len(done) != 0 {
 		t.Fatalf("expired completion still present: %v", done)
+	}
+}
+
+func TestLiveKeepsDevicesApart(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.UpsertSession("codebuddy", "a", "same project", "", "work", "", "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertSession("codebuddy", "b", "same project", "", "wait", "", "desk"); err != nil {
+		t.Fatal(err)
+	}
+	live := s.AgentLive()
+	dev := live.ProviderDevices["codebuddy"]
+	if dev["laptop"] != "work" || dev["desk"] != "wait" {
+		t.Fatalf("devices collapsed: %v", live.ProviderDevices)
+	}
+	if live.DeviceSeen["codebuddy"]["laptop"] == 0 {
+		t.Fatalf("missing report time: %v", live.DeviceSeen)
 	}
 }

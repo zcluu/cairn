@@ -1849,11 +1849,24 @@
 
       function adaptLive(live) {
         const providers = {};
+        const byDevice = {};
         (live.sessions || []).forEach((s) => {
-          providers[s.tool || "agent"] = STATE_MAP[s.state] || "idle";
+          const key = s.tool || "agent";
+          const st = STATE_MAP[s.state] || "idle";
+          if (!providers[key] || (STATE_PRIORITY[st] || 0) > (STATE_PRIORITY[providers[key]] || 0)) {
+            providers[key] = st;
+          }
+          // 同一个 agent 跑在多台机器上时，按机器分开记，
+          // 否则背屏只能看到一个合并后的状态，分不清是谁在跑。
+          if (s.device) {
+            (byDevice[key] = byDevice[key] || {})[s.device] = st;
+          }
         });
         return {
           providers,
+          provider_devices: byDevice,
+          provider_device_seen: live.provider_device_seen || {},
+          provider_seen: {},
           combined: STATE_MAP[live.state] || "idle",
           server_time: Date.now() / 1000,
           stats: { completed: 0, waiting: live.wait || 0, failed: live.err || 0 },
