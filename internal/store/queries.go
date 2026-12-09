@@ -593,6 +593,13 @@ func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string)
 		}
 	} else {
 		err = tx.QueryRow(`SELECT id,state FROM agent_sessions WHERE tool=? AND external_id='' AND name=?`, tool, name).Scan(&id, &previous)
+		if err == sql.ErrNoRows {
+			// 同一段对话里有的 hook 事件不带外部 ID，别为它再开一条：
+			// 同名会话只要还在心跳，就按同一段对话处理。
+			if liveID, liveState, ok := liveByID(tx, tool, name); ok {
+				id, previous, err = liveID, liveState, nil
+			}
+		}
 	}
 	if err == sql.ErrNoRows {
 		id = NewID("s")
@@ -634,6 +641,22 @@ func adoptLegacy(tx *sql.Tx, tool, name, externalID string) (string, string, boo
 		return "", "", false
 	}
 	if _, err := tx.Exec(`UPDATE agent_sessions SET external_id=? WHERE id=?`, externalID, id); err != nil {
+		return "", "", false
+	}
+	return id, state, true
+}
+
+// liveByID 找同名、带外部 ID、而且还在心跳的会话；没有就是没有。
+func liveByID(tx *sql.Tx, tool, name string) (string, string, bool) {
+	var id, state, heard string
+	err := tx.QueryRow(`SELECT id,state,COALESCE(NULLIF(ended_at,''),started_at)
+		FROM agent_sessions WHERE tool=? AND name=? AND external_id<>''
+		ORDER BY COALESCE(NULLIF(ended_at,''),started_at) DESC LIMIT 1`, tool, name).Scan(&id, &state, &heard)
+	if err != nil {
+		return "", "", false
+	}
+	at, perr := time.Parse(time.RFC3339, heard)
+	if perr != nil || Now().Sub(at.In(CST)) > adoptTTL {
 		return "", "", false
 	}
 	return id, state, true

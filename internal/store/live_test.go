@@ -41,7 +41,7 @@ func TestSessionIdentity(t *testing.T) {
 	}
 	defer s.Close()
 	ids := map[string]bool{}
-	for _, key := range [][2]string{{"one", "a"}, {"one", "b"}, {"two", "a"}, {"one", ""}} {
+	for _, key := range [][2]string{{"one", "a"}, {"one", "b"}, {"two", "a"}, {"three", ""}} {
 		row, err := s.UpsertSession(key[0], key[1], "same project", "", "work", "")
 		if err != nil || ids[row.ID] {
 			t.Fatalf("identity collision: %v", err)
@@ -81,6 +81,27 @@ func TestAdoptsLegacySessionOnFirstExternalID(t *testing.T) {
 	next, err := s.UpsertSession("codebuddy", "ext-2", "same project", "", "work", "")
 	if err != nil || next.ID == legacy.ID {
 		t.Fatalf("stale legacy row must not be adopted: %v %v", next, err)
+	}
+}
+
+func TestAnonymousEventJoinsLiveSession(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	row, err := s.UpsertSession("codebuddy", "ext-1", "same project", "", "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 同一段对话里不带 ID 的事件要回到这条会话上，而不是另起一条
+	again, err := s.UpsertSession("codebuddy", "", "same project", "", "wait", "")
+	if err != nil || again.ID != row.ID {
+		t.Fatalf("anonymous event opened a second session: %v %v", again, err)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM agent_sessions`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("expected a single session, got %d (%v)", n, err)
 	}
 }
 
