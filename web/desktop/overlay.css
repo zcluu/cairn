@@ -190,7 +190,6 @@ html, body {
 .tool {
   font-size: 10px;
   color: var(--faint);
-  text-transform: lowercase;
 }
 
 .name {

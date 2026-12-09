@@ -102,11 +102,19 @@
     els.sessions.innerHTML = list.map(function (s) {
       var st = s.state === "done" ? "done" : (s.state || "idle");
       var last = s.last ? s.last + "前" : "";
+      var tool = s.tool || "agent";
+      var device = s.device || "";
+      // 工具 + 机器名放在上面那行，下面只留项目名；
+      // 多台机器跑同一个 agent 时一眼能看出是谁在跑。
+      var label = device ? tool + " · " + device : tool;
+      var prefix = tool + " · ";
+      var name = s.name || "—";
+      var project = name.indexOf(prefix) === 0 ? name.slice(prefix.length) : name;
       return '<li class="session s-' + st + '">' +
         '<span class="dot"></span>' +
         '<div class="meta">' +
-        '<span class="tool">' + esc(s.tool || "agent") + "</span>" +
-        '<span class="name">' + esc(s.name || "—") + "</span>" +
+        '<span class="tool">' + esc(label) + "</span>" +
+        '<span class="name">' + esc(project) + "</span>" +
         "</div>" +
         '<span class="age" title="最近一次调度">' + esc(last) + "</span>" +
         "</li>";

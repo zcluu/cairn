@@ -1,0 +1,107 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"researchd/internal/api"
+	"researchd/internal/auth"
+	"researchd/internal/notify"
+	"researchd/internal/store"
+)
+
+// 一条请求走完真实路由、真实鉴权、真实数据库，避免"单测过了但接口没接上"。
+func TestSmoke(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a, _, err := auth.New(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, err := fs.Sub(webFiles, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.New(st, a, notify.New(st), web, dir).Handler())
+	defer srv.Close()
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	call := func(method, path, body string) (int, map[string]any, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+a.Token())
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var v map[string]any
+		json.Unmarshal(raw, &v)
+		return resp.StatusCode, v, string(raw)
+	}
+
+	code, boot, _ := call(http.MethodGet, "/api/bootstrap", "")
+	if code != 200 || boot["sessions"] == nil {
+		t.Fatalf("bootstrap: %d %v", code, boot)
+	}
+
+	hook := `{"tool":"codebuddy","session_id":"smoke-1","name":"codebuddy · demo","state":"work","device":"zclu"}`
+	if code, _, _ := call(http.MethodPost, "/api/agent/hook", hook); code != 200 {
+		t.Fatalf("hook: %d", code)
+	}
+	// 同一个会话再报一次，不能被记成两条
+	call(http.MethodPost, "/api/agent/hook", hook)
+	_, boot, _ = call(http.MethodGet, "/api/bootstrap", "")
+	if n := len(boot["sessions"].([]any)); n != 1 {
+		t.Fatalf("one session expected, got %d", n)
+	}
+
+	_, live, _ := call(http.MethodGet, "/api/agent/live", "")
+	dev, ok := live["provider_devices"].(map[string]any)["codebuddy"].(map[string]any)["zclu"]
+	if !ok || dev != "work" {
+		t.Fatalf("device missing from live: %v", live["provider_devices"])
+	}
+
+	call(http.MethodPost, "/api/agent/hook", `{"tool":"codebuddy","session_id":"smoke-1","name":"codebuddy · demo","state":"done","device":"zclu"}`)
+	_, alerts, _ := call(http.MethodGet, "/api/agent/alerts?after=0", "")
+	if events, ok := alerts["events"].([]any); !ok || len(events) == 0 {
+		t.Fatalf("no alert for completion: %v", alerts)
+	}
+
+	_, test, _ := call(http.MethodPost, "/api/notify/test", "")
+	if test["提示"] == nil {
+		t.Fatalf("notify test should explain missing channels: %v", test)
+	}
+
+	call(http.MethodPost, "/api/settings", `{"smtp_port":"465","smtp_pass":"secret"}`)
+	_, settings, _ := call(http.MethodGet, "/api/settings", "")
+	if settings["smtp_pass"] != "secret" || settings["smtp_port"] != "465" {
+		t.Fatalf("settings roundtrip failed: %v", settings)
+	}
+
+	for _, c := range []struct{ path, want string }{
+		{"/rd_hook.py", "def device_name"},
+		{"/rear.html", "provider_devices"},
+		{"/assets/js/views/settings.js", "s-smtp-pass"},
+		{"/desktop/overlay.js", "s.device"},
+	} {
+		code, _, raw := call(http.MethodGet, c.path, "")
+		if code != 200 || !strings.Contains(raw, c.want) {
+			t.Fatalf("%s: missing %s (status %d)", c.path, c.want, code)
+		}
+	}
+}
