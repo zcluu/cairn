@@ -574,11 +574,11 @@ func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string)
 	}
 	defer tx.Rollback()
 	now := Now().Format(time.RFC3339)
-	var id string
+	var id, previous string
 	if externalID != "" {
-		err = tx.QueryRow(`SELECT id FROM agent_sessions WHERE tool=? AND external_id=?`, tool, externalID).Scan(&id)
+		err = tx.QueryRow(`SELECT id,state FROM agent_sessions WHERE tool=? AND external_id=?`, tool, externalID).Scan(&id, &previous)
 	} else {
-		err = tx.QueryRow(`SELECT id FROM agent_sessions WHERE tool=? AND external_id='' AND name=?`, tool, name).Scan(&id)
+		err = tx.QueryRow(`SELECT id,state FROM agent_sessions WHERE tool=? AND external_id='' AND name=?`, tool, name).Scan(&id, &previous)
 	}
 	if err == sql.ErrNoRows {
 		id = NewID("s")
@@ -593,6 +593,11 @@ func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if previous != state && (state == "wait" || state == "err" || state == "done") {
+		if _, err := tx.Exec(`INSERT INTO agent_alerts(session_id,name,tool,state) VALUES(?,?,?,?)`, id, name, tool, state); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

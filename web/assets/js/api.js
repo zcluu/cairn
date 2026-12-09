@@ -131,15 +131,24 @@ RD.api = (function(){
   }
 
   /* ------------------------------------------------------------ 系统提醒 */
-  let seenStates = null;
-  const notedAt = new Map();
+  let alertCursor = -1;
+  async function drainAlerts(){
+    if (isDesktop() || typeof Notification === 'undefined') return;
+    for (;;) {
+      const batch = await req('/api/agent/alerts?after=' + alertCursor);
+      for (const event of batch.events) {
+        if (event.id <= alertCursor) continue;
+        notifySession(event);
+        alertCursor = event.id;
+      }
+      alertCursor = batch.cursor;
+      if (batch.events.length < 100) return;
+    }
+  }
 
   function notifySession(s){
     if (isDesktop()) return; // 桌面端由外壳发系统通知
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-    const now = Date.now();
-    if (s.state === 'wait' && now - (notedAt.get(s.id) || 0) < 30000) return;
-    notedAt.set(s.id, now);
     const what = s.state === 'wait' ? '等待确认' : s.state === 'done' ? '已完成' : '出错';
     const n = new Notification('Cairn · ' + (s.tool || 'agent'), {
       body: (s.name || '') + ' · ' + what,
@@ -164,13 +173,7 @@ RD.api = (function(){
     const b = await req('/api/bootstrap');
 
     const sessions = b.sessions || [];
-    if (seenStates){
-      sessions.forEach(s => {
-        const was = seenStates.get(s.id);
-        if (was && was !== s.state && (s.state === 'wait' || s.state === 'err' || s.state === 'done')) notifySession(s);
-      });
-    }
-    seenStates = new Map(sessions.map(s => [s.id, s.state]));
+    await drainAlerts().catch(() => {});
 
     RD.data.PROJECTS     = b.projects  || [];
     RD.data.TASKS        = b.tasks     || [];

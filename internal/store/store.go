@@ -100,6 +100,8 @@ func (s *Store) migrate() error {
 		`CREATE TABLE IF NOT EXISTS notify_rules(
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, trigger TEXT DEFAULT '',
 			at TEXT DEFAULT '', channels TEXT DEFAULT '', enabled INTEGER DEFAULT 1)`,
+		`CREATE TABLE IF NOT EXISTS agent_alerts(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL, name TEXT NOT NULL, tool TEXT NOT NULL, state TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS agent_sessions(
 			id TEXT PRIMARY KEY, tool TEXT DEFAULT '', name TEXT NOT NULL,
 			cmd TEXT DEFAULT '', state TEXT NOT NULL DEFAULT 'idle',

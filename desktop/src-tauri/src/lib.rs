@@ -68,6 +68,17 @@ struct LiveSession {
     last: String,
 }
 
+#[derive(Clone, Deserialize)]
+struct AgentAlert {
+    id: i64,
+    session_id: String,
+    name: String,
+    state: String,
+}
+
+#[derive(Clone, Deserialize)]
+struct AlertBatch { cursor: i64, events: Vec<AgentAlert> }
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Live {
     state: String,
@@ -77,7 +88,7 @@ struct Live {
     #[serde(default)]
     sessions: Vec<LiveSession>,
     #[serde(default, skip_serializing)]
-    completed: Option<Vec<String>>,
+    alerts: Option<AlertBatch>,
     #[serde(default)]
     work: i64,
     #[serde(default)]
@@ -443,6 +454,14 @@ fn hide_overlay(app: AppHandle) {
     }
 }
 
+fn show_agent_alert(app: &AppHandle, event: &AgentAlert) -> Result<(), String> {
+    let suffix = match event.state.as_str() {
+        "wait" => "等待确认", "err" => "出错", "done" => "已完成", _ => return Ok(()),
+    };
+    app.notification().builder().title("Cairn").body(format!("{} {}", event.name, suffix))
+        .show().map_err(|err| err.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -670,9 +689,8 @@ pub fn run() {
                     .build()
                     .ok();
 
-                let mut last_state = String::from("");
-                let mut completion_base = String::new();
-                let mut completed_before: Option<std::collections::HashSet<String>> = None;
+                let mut alert_base = String::new();
+                let mut cursor: i64 = -1;
                 let mut last_live = Live::default();
                 let mut fails = 0u32;
 
@@ -692,7 +710,9 @@ pub fn run() {
                                 ..Default::default()
                             });
                         } else if let Some(c) = &client {
-                            let req = c.get(format!("{}/api/agent/live", base.trim_end_matches('/')));
+                            if alert_base != base { cursor = -1; alert_base = base.clone(); }
+                            let req = c.get(format!("{}/api/agent/live", base.trim_end_matches('/')))
+                                .query(&[("after", cursor)]);
                             let req = if token.is_empty() { req } else { req.bearer_auth(&token) };
                             if let Ok(resp) = req.send().and_then(|r| r.error_for_status()) {
                                 if let Ok(v) = resp.json::<Live>() {
@@ -702,25 +722,15 @@ pub fn run() {
                         }
                     }
 
-                    if completion_base != base {
-                        completed_before = None;
-                        completion_base = base.clone();
-                    }
-                    if let Some(v) = got.as_ref().filter(|v| v.state != "offline") {
-                        let completed: std::collections::HashSet<_> = match &v.completed {
-                            Some(names) => names.iter().cloned().collect(),
-                            None => v.sessions.iter().filter(|s| s.state == "done")
-                                .map(|s| s.name.clone()).collect(),
-                        };
-                        if let Some(previous) = &completed_before {
-                            for name in completed.difference(previous) {
-                                if let Err(err) = poll_handle.notification().builder().title("Cairn")
-                                    .body(format!("{} 已完成", name)).show() {
-                                    eprintln!("无法发送完成提醒：{err}");
-                                }
+                    if let Some(batch) = got.as_ref().and_then(|v| v.alerts.as_ref()) {
+                        for event in &batch.events {
+                            if event.id <= cursor { continue; }
+                            if let Err(err) = show_agent_alert(&poll_handle, event) {
+                                eprintln!("无法发送会话提醒：{err}");
                             }
+                            cursor = event.id;
                         }
-                        completed_before = Some(completed);
+                        cursor = batch.cursor;
                     }
                     let live = match got {
                         Some(v) => {
@@ -754,28 +764,6 @@ pub fn run() {
 
                     let _ = poll_handle.emit_to("overlay", "agent", &live);
 
-                    // 等待和出错仍按托盘状态提醒。
-                    if live.state != last_state {
-                        let suffix = match live.state.as_str() {
-                            "wait" => "等待确认",
-                            "err" => "出错",
-                            _ => "",
-                        };
-                        if !suffix.is_empty() {
-                            let body = if live.main.is_empty() {
-                                suffix.to_string()
-                            } else {
-                                format!("{} {}", live.main, suffix)
-                            };
-                            let _ = poll_handle
-                                .notification()
-                                .builder()
-                                .title("Cairn")
-                                .body(&body)
-                                .show();
-                        }
-                    }
-                    last_state = live.state.clone();
 
                     std::thread::sleep(Duration::from_millis(1000));
                 }

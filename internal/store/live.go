@@ -20,6 +20,7 @@ type LiveSession struct {
 }
 
 type Live struct {
+	Alerts    *AlertBatch   `json:"alerts,omitempty"`
 	State     string        `json:"state"` // work / wait / err / done / idle
 	Text      string        `json:"text"`  // 一行摘要，托盘提示用它
 	Main      string        `json:"main"`

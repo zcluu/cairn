@@ -77,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/remote", s.handleRemote)
 	mux.HandleFunc("GET /api/remote", s.handleGetRemote)
 	mux.HandleFunc("GET /api/agent/live", s.handleAgentLive)
+	mux.HandleFunc("GET /api/agent/alerts", s.handleAgentAlerts)
 	mux.HandleFunc("POST /api/notify/rules/{id}/toggle", s.handleToggleRule)
 	mux.HandleFunc("POST /api/notify/test", s.handleNotifyTest)
 	mux.HandleFunc("POST /api/settings", s.handleSaveSettings)
@@ -502,7 +503,36 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 // 桌面壳每秒轮询这个：只要一个灯色和一行字
 func (s *Server) handleAgentLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, s.st.AgentLive())
+	live := s.st.AgentLive()
+	if r.URL.Query().Has("after") {
+		batch, ok := s.readAlerts(w, r)
+		if !ok {
+			return
+		}
+		live.Alerts = &batch
+	}
+	writeJSON(w, http.StatusOK, live)
+}
+
+func (s *Server) readAlerts(w http.ResponseWriter, r *http.Request) (store.AlertBatch, bool) {
+	cursor, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	if err != nil || cursor < -1 {
+		writeErr(w, 400, "无效的事件游标")
+		return store.AlertBatch{}, false
+	}
+	batch, err := s.st.AgentAlerts(cursor)
+	if err != nil {
+		writeErr(w, 500, "无法读取提醒")
+		return store.AlertBatch{}, false
+	}
+	return batch, true
+}
+
+func (s *Server) handleAgentAlerts(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if batch, ok := s.readAlerts(w, r); ok {
+		writeJSON(w, 200, batch)
+	}
 }
 
 func (s *Server) handleGetRemote(w http.ResponseWriter, r *http.Request) {
