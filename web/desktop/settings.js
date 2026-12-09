@@ -17,11 +17,15 @@
     port: document.getElementById("port"),
     url: document.getElementById("url"),
     token: document.getElementById("token"),
+    autostart: document.getElementById("autostart"),
     showToken: document.getElementById("show-token"),
     state: document.getElementById("state"),
     save: document.getElementById("save"),
     cancel: document.getElementById("cancel")
   };
+
+  // 打开窗口时系统里的自启状态，保存时拿它判断要不要改
+  var autoOn = false;
 
   function mode() {
     var checked = document.querySelector('input[name="mode"]:checked');
@@ -42,6 +46,11 @@
   }
 
   function load() {
+    invoke("get_autostart").then(function (on) {
+      autoOn = !!on;
+      els.autostart.checked = autoOn;
+    }).catch(function () {});
+
     invoke("get_config").then(function (c) {
       c = c || {};
       var m = c.mode === "remote" ? "remote" : "local";
@@ -76,13 +85,20 @@
     els.save.disabled = true;
     say("保存中…");
 
-    invoke("save_config", {
-      config: {
-        mode: m,
-        remote_url: url,
-        port: port,
-        remote_token: token
-      }
+    var wantAuto = !!els.autostart.checked;
+    var autoStep = wantAuto === autoOn
+      ? Promise.resolve(wantAuto)
+      : invoke("set_autostart", { enabled: wantAuto });
+
+    autoStep.then(function () {
+      return invoke("save_config", {
+        config: {
+          mode: m,
+          remote_url: url,
+          port: port,
+          remote_token: token
+        }
+      });
     }).then(function (applied) {
       say("已保存，正在切到" + (applied === "remote" ? "远程" : "本地") + "…", "ok");
       setTimeout(function () { invoke("close_settings"); }, 900);

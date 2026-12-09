@@ -77,6 +77,14 @@ struct Live {
     due: String,
 }
 
+/// 托盘里的三个勾选项。设置窗口改了入口或自启，勾选要跟着走，
+/// 否则界面上显示的状态和实际配置会对不上。
+struct TrayChecks {
+    local: CheckMenuItem<tauri::Wry>,
+    remote: CheckMenuItem<tauri::Wry>,
+    autostart: CheckMenuItem<tauri::Wry>,
+}
+
 struct AppState {
     root: PathBuf,
     cfg: Mutex<Config>,
@@ -84,6 +92,7 @@ struct AppState {
     child: Mutex<Option<Child>>,
     /// 当前 Agent 状态，给托盘闪灯线程读
     tray_state: Mutex<String>,
+    checks: Mutex<Option<TrayChecks>>,
 }
 
 /* ---------------------------------------------------------------- 托盘图标
@@ -239,6 +248,19 @@ fn boot_info(app: AppHandle) -> BootInfo {
     }
 }
 
+/// 把托盘勾选拉回实际状态：入口看配置，自启问系统。
+fn sync_checks(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let mode = st.cfg.lock().unwrap().mode.clone();
+    let auto = app.autolaunch().is_enabled().unwrap_or(false);
+    let guard = st.checks.lock().unwrap();
+    if let Some(c) = guard.as_ref() {
+        let _ = c.local.set_checked(mode == "local");
+        let _ = c.remote.set_checked(mode == "remote");
+        let _ = c.autostart.set_checked(auto);
+    }
+}
+
 fn apply_mode(app: &AppHandle, mode: &str) {
     let st = app.state::<AppState>();
 
@@ -268,6 +290,22 @@ fn apply_mode(app: &AppHandle, mode: &str) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.emit("boot-changed", base);
     }
+    sync_checks(app);
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let mgr = app.autolaunch();
+    let res = if enabled { mgr.enable() } else { mgr.disable() };
+    res.map_err(|err| format!("设置开机自启失败：{err}"))?;
+    let on = mgr.is_enabled().unwrap_or(enabled);
+    sync_checks(&app);
+    Ok(on)
 }
 
 /// 贴着主屏右下角，留出任务栏的位置（和原项目一致）
@@ -398,7 +436,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            None,
+            // 开机拉起时带上标记，启动后只留托盘和浮窗，不弹主窗口
+            Some(vec!["--autostart"]),
         ))
         .invoke_handler(tauri::generate_handler![
             boot_info,
@@ -410,7 +449,9 @@ pub fn run() {
             open_settings_window,
             save_config,
             close_settings,
-            resize_overlay
+            resize_overlay,
+            get_autostart,
+            set_autostart
         ])
         .setup(|app| {
             #[cfg(feature = "installer")]
@@ -424,8 +465,12 @@ pub fn run() {
                 base: Mutex::new(String::new()),
                 child: Mutex::new(None),
                 tray_state: Mutex::new(String::from("offline")),
+                checks: Mutex::new(None),
             });
             let handle = app.handle().clone();
+
+            // 开机自启拉起时只到托盘，开窗口交给用户自己点
+            let from_boot = std::env::args().any(|a| a == "--autostart");
 
             // 1) 决定入口 → 起服务 → 开主窗口
             let mode = handle.state::<AppState>().cfg.lock().unwrap().mode.clone();
@@ -435,7 +480,9 @@ pub fn run() {
                 start_local(&handle.state::<AppState>())
             };
             *handle.state::<AppState>().base.lock().unwrap() = base.clone();
-            open_main(&handle);
+            if !from_boot {
+                open_main(&handle);
+            }
 
             // 2) 浮窗：无边框透明置顶，不占任务栏
             let overlay = WebviewWindowBuilder::new(
@@ -495,7 +542,11 @@ pub fn run() {
 
             let local_handle = local_item.clone();
             let remote_handle = remote_item.clone();
-            let auto_handle = autostart_item.clone();
+            *handle.state::<AppState>().checks.lock().unwrap() = Some(TrayChecks {
+                local: local_item.clone(),
+                remote: remote_item.clone(),
+                autostart: autostart_item.clone(),
+            });
 
             let tray_icons = build_tray_icons();
             let boot_icon = tray_icons
@@ -539,9 +590,9 @@ pub fn run() {
                     }
                     "autostart" => {
                         let mgr = app.autolaunch();
-                        let want = auto_handle.is_checked().unwrap_or(false);
+                        let want = !mgr.is_enabled().unwrap_or(false);
                         let _ = if want { mgr.enable() } else { mgr.disable() };
-                        let _ = auto_handle.set_checked(mgr.is_enabled().unwrap_or(want));
+                        sync_checks(app);
                     }
                     "quit" => {
                         stop_local(&app.state::<AppState>());
@@ -686,9 +737,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                // 主窗口关掉只是隐藏，托盘和浮窗继续跑；真退出走托盘菜单
-                api.prevent_close();
-                let _ = window.hide();
+                // 只有主窗口关掉是隐藏，托盘和浮窗继续跑；真退出走托盘菜单。
+                // 设置窗口必须能真的关掉，否则下次打开还是上一次的表单内容。
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         })
         .run(tauri::generate_context!())
