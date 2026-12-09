@@ -768,3 +768,37 @@ body.is-edit [hidden] {
   background: var(--red);
   color: #fff;
 }
+
+/* 手机：双栏操作条改两行，三栏编辑区改上下堆叠 */
+@media (max-width: 640px) {
+  .edit-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-basis: auto;
+    padding: 8px 10px;
+  }
+  .edit-brand { flex: 1 1 100%; min-width: 0; }
+  .edit-title { flex: 1 1 auto; width: auto; min-width: 0; font-size: 13px; }
+  .edit-date { display: none; }
+  .app-actions { flex: 1 1 100%; justify-content: flex-end; gap: 4px; }
+  .edit-state { min-width: 0; margin-right: auto; }
+  .btn.is-mini { padding: 0 7px; }
+
+  .edit-wrap {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .edit-rail {
+    max-height: 96px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail-list { display: flex; overflow-x: auto; gap: 6px; }
+  .rail-list .sl-item { flex: 0 0 auto; width: auto; min-width: 116px; }
+  .edit-side {
+    max-height: 34vh;
+    overflow-y: auto;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}

@@ -184,3 +184,60 @@
 .set-nav a.is-on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
 .set-body{padding:20px 24px;display:flex;flex-direction:column;gap:22px}
 .set-sec-title{font-size:13px;font-weight:600;color:var(--ink);margin-bottom:10px}
+
+/* ---------------------------------------------------------------- 手机适配
+   这一段必须留在 views.css 末尾：layout.css 里的同名媒体规则会被本文件
+   后面的基础规则盖掉，写在前面等于没写。
+   ---------------------------------------------------------------- */
+@media (max-width:900px){
+  .grid-2-1{grid-template-columns:1fr}
+  .agent-hero{grid-template-columns:repeat(2,1fr)}
+  .board{grid-template-columns:1fr}
+  .set-grid{grid-template-columns:1fr}
+  .set-nav{
+    flex-direction:row;overflow-x:auto;border-right:0;
+    border-bottom:1px solid var(--line-soft);padding:8px;
+  }
+  .set-nav a{white-space:nowrap}
+  .set-body{padding:16px}
+  .slide-demo .grid,.slide-demo .metric-row{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .topbar{height:52px;flex-basis:52px;padding:0 12px;gap:6px}
+  .proj-switch{max-width:42vw;min-width:0;overflow:hidden}
+  .proj-switch #top-proj{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar-right{gap:2px}
+  .icon-btn{width:30px;height:30px}
+  .page-head{gap:8px}
+  .page-title{font-size:19px}
+
+  .hero{flex-direction:column;align-items:stretch;gap:12px;padding:14px}
+  .hero-right{margin-left:0;width:100%}
+  .hero-right .btn{flex:1}
+  .grid-4{grid-template-columns:1fr 1fr;gap:8px}
+  .metric{padding:12px}
+  .metric-value{font-size:22px}
+  .grid-2-1{gap:12px}
+  .agent-hero{grid-template-columns:1fr;gap:8px}
+
+  .panel-body:not(.flush){overflow-x:auto}
+  .cal{min-width:560px}
+  .panel-actions{flex-wrap:wrap;justify-content:flex-end}
+  .period-row{grid-template-columns:1fr;gap:8px;padding:12px}
+  .sess-row{grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;padding:10px 12px}
+  .sess-row>div:last-child{min-width:0!important}
+  .sess-row .mono{font-size:11px}
+  .sess-row .faint{font-size:9.5px}
+  .sess-last{white-space:normal}
+  .file-row{gap:8px;padding:10px 12px}
+  .file-meta{font-size:10px;max-width:38%;overflow:hidden;text-overflow:ellipsis}
+
+  .field{flex-direction:column;align-items:stretch;gap:6px;padding:10px 0}
+  .field-label{width:auto;flex:none}
+  .field-ctl{width:100%}
+  .inp{max-width:none}
+  .set-body{padding:14px}
+  .modal-body{padding:14px}
+  .modal-head{padding:12px 14px}
+  .toast{max-width:92vw;text-align:center}
+}
