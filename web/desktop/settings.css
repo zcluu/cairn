@@ -207,8 +207,6 @@ body {
   font-weight: 600;
 }
 
-.seg label:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-
 .seg input {
   position: absolute;
   width: 1px;
