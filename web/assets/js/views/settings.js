@@ -53,7 +53,9 @@ RD.views.settings.after = function(){
     set('s-dingtalk', s.dingtalk_webhook);
     set('s-secret', s.dingtalk_secret);
     set('s-smtp-host', s.smtp_host);
+    set('s-smtp-port', s.smtp_port || '465');
     set('s-smtp-user', s.smtp_user);
+    set('s-smtp-pass', s.smtp_pass);
     set('s-smtp-to', s.smtp_to);
   }).catch(() => {});
 };
@@ -168,7 +170,7 @@ function setNotify(){
     <div>
       <div class="set-sec-title">渠道</div>
       <div class="callout" style="margin-bottom:12px;font-size:12px">
-        下面这套配置由上面所有规则共用，保存后立即生效。
+        钉钉和邮件配一个就能发，两个都配就都发；没配的渠道自动跳过，不会拖住另一个。
       </div>
       <div class="field">
         <div class="field-label">钉钉 Webhook</div>
@@ -180,11 +182,18 @@ function setNotify(){
       </div>
       <div class="field">
         <div class="field-label">SMTP 服务器</div>
-        <div class="field-ctl"><input class="inp is-mono" id="s-smtp-host" placeholder="smtp.qq.com:465"></div>
+        <div class="field-ctl">
+          <input class="inp is-mono" id="s-smtp-host" placeholder="smtp.qq.com">
+          <input class="inp is-mono" id="s-smtp-port" placeholder="465" style="max-width:88px">
+        </div>
       </div>
       <div class="field">
         <div class="field-label">发件账号</div>
         <div class="field-ctl"><input class="inp is-mono" id="s-smtp-user" placeholder="you@example.com"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">授权码</div>
+        <div class="field-ctl"><input class="inp is-mono" id="s-smtp-pass" type="password" placeholder="邮箱的 SMTP 授权码"></div>
       </div>
       <div class="field">
         <div class="field-label">收件人</div>
@@ -202,18 +211,25 @@ function setNotify(){
 
 function saveChannels(){
   const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  // 顺手把 "smtp.qq.com:465" 拆开，服务器和端口各归各位
+  const raw = v('s-smtp-host');
+  const m = raw.match(/^(.*):(\d+)$/);
   RD.api.saveSettings({
     dingtalk_webhook: v('s-dingtalk'),
     dingtalk_secret:  v('s-secret'),
-    smtp_host:        v('s-smtp-host'),
+    smtp_host:        m ? m[1] : raw,
+    smtp_port:        m ? m[2] : (v('s-smtp-port') || '465'),
     smtp_user:        v('s-smtp-user'),
+    smtp_pass:        v('s-smtp-pass'),
     smtp_to:          v('s-smtp-to')
   }).then(() => RD.ui.toast('已保存')).catch(e => RD.ui.toast(e.message));
 }
 
 function testNotify(){
   RD.api.testNotify().then(res => {
-    RD.ui.toast(Object.keys(res).map(k => k + ' ' + res[k]).join(' · '));
+    if (res['提示']) return RD.ui.toast(res['提示']);
+    const lines = Object.keys(res).map(k => k + ' ' + res[k]);
+    RD.ui.toast(lines.length ? lines.join(' · ') : '没有可用的渠道');
   }).catch(e => RD.ui.toast(e.message));
 }
 

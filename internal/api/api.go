@@ -688,7 +688,7 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	keys := []string{"dingtalk_webhook", "dingtalk_secret", "smtp_host", "smtp_port",
-		"smtp_user", "smtp_to", "storage_dir", "public_url"}
+		"smtp_user", "smtp_pass", "smtp_to", "storage_dir", "public_url"}
 	out := map[string]string{}
 	for _, k := range keys {
 		out[k] = s.st.Setting(k, "")
