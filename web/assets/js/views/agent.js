@@ -49,7 +49,7 @@ RD.views.agent = function(){
       <div class="panel-body flush">
         <div class="sess-list">
           ${D.SESSIONS.map(s => `
-            <div class="sess-row">
+            <div class="sess-row" data-session-id="${U.esc(s.id)}" tabindex="-1">
               <span class="lamp ${U.lampClass(s.state)}"></span>
               <div style="min-width:0">
                 <div class="sess-name">${U.esc(s.name)}</div>
@@ -91,4 +91,15 @@ RD.views.agent = function(){
       </div>
     </div>
   </div>`;
+};
+
+RD.views.agent.after = function(){
+  const id = new URLSearchParams(location.hash.split('?')[1] || '').get('session');
+  if (!id) return;
+  const row = Array.from(document.querySelectorAll('[data-session-id]')).find(el => el.dataset.sessionId === id);
+  if (!row) return;
+  row.scrollIntoView({block:'center'});
+  row.focus({preventScroll:true});
+  row.classList.add('is-notified');
+  setTimeout(() => row.classList.remove('is-notified'), 4000);
 };

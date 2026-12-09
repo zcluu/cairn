@@ -61,7 +61,7 @@ RD.shell = (function(){
 
   function hashView(){
     var h = (location.hash || "").replace(/^#\/?/, "");
-    return h || "overview";
+    return h.split('?')[0] || "overview";
   }
 
   function titleOf(view){

@@ -154,7 +154,12 @@ RD.api = (function(){
       body: (s.name || '') + ' · ' + what,
       tag: 'cairn-' + s.id
     });
-    n.onclick = function(){ window.focus(); n.close(); };
+    n.onclick = function(){
+      window.focus(); n.close();
+      const target = '#/agent?session=' + encodeURIComponent(s.session_id);
+      if (location.hash === target) { RD.views.agent.after(); }
+      else { location.href = (isDesktop() ? 'index.html' : '/') + target; }
+    };
   }
 
   function askNotify(){

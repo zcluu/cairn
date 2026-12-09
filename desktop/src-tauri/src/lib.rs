@@ -454,11 +454,23 @@ fn hide_overlay(app: AppHandle) {
     }
 }
 
+fn notification_session(action: &tauri_plugin_notification::ActionPerformed, base: &str) -> Option<String> {
+    if action.action_id() != "tap" { return None; }
+    let extra = action.notification()?.extra();
+    if extra.get("base")?.as_str()? != base { return None; }
+    let id = extra.get("session_id")?.as_str()?;
+    if !id.starts_with("s_") || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return None; }
+    Some(id.to_string())
+}
+
 fn show_agent_alert(app: &AppHandle, event: &AgentAlert) -> Result<(), String> {
     let suffix = match event.state.as_str() {
         "wait" => "等待确认", "err" => "出错", "done" => "已完成", _ => return Ok(()),
     };
-    app.notification().builder().title("Cairn").body(format!("{} {}", event.name, suffix))
+    app.notification().builder().title("Cairn")
+        .extra("session_id", &event.session_id)
+        .extra("base", app.state::<AppState>().base.lock().unwrap().clone())
+        .body(format!("{} {}", event.name, suffix))
         .show().map_err(|err| err.to_string())
 }
 
@@ -502,6 +514,24 @@ pub fn run() {
                 checks: Mutex::new(None),
             });
             let handle = app.handle().clone();
+            let click_app = handle.clone();
+            handle.notification().on_action(move |action| {
+                let current_base = click_app.state::<AppState>().base.lock().unwrap().clone();
+                if let Some(id) = notification_session(action, &current_base) {
+                    let a = click_app.clone();
+                    std::thread::spawn(move || {
+                        open_main(&a);
+                        if let Some(w) = a.get_webview_window("main") {
+                            if let Ok(mut url) = w.url() {
+                                url.set_path("/index.html");
+                                url.set_query(None);
+                                url.set_fragment(Some(&format!("/agent?session={}", id)));
+                                let _ = w.navigate(url);
+                            }
+                        }
+                    });
+                }
+            })?;
 
             // 1) 决定入口 → 起服务 → 按配置决定要不要开主窗口
             let (mode, show_window) = {
@@ -783,4 +813,21 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("启动桌面壳失败");
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+    #[test]
+    fn click_targets_only_the_original_service_and_session() {
+        let action: tauri_plugin_notification::ActionPerformed = serde_json::from_value(serde_json::json!({
+            "actionId":"tap", "notification": {"id":1,"extra":{"session_id":"s_123","base":"local"}}
+        })).unwrap();
+        assert_eq!(notification_session(&action,"local"),Some("s_123".into()));
+        assert_eq!(notification_session(&action,"remote"),None);
+        let invalid: tauri_plugin_notification::ActionPerformed = serde_json::from_value(serde_json::json!({
+            "actionId":"tap", "notification": {"id":1,"extra":{"session_id":"s_1&evil=1","base":"local"}}
+        })).unwrap();
+        assert_eq!(notification_session(&invalid,"local"),None);
+    }
 }
