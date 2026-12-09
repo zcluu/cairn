@@ -155,6 +155,7 @@
 .sess-row:hover{background:var(--bg)}
 .sess-name{font-size:13px;color:var(--ink);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sess-cmd{font-family:var(--mono);font-size:11px;color:var(--faint);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess-last{font-size:10.5px;color:var(--faint);margin-top:2px;white-space:nowrap}
 .bar-mini{display:flex;align-items:flex-end;gap:3px;height:34px}
 .bar-mini i{width:8px;background:var(--accent-line);border-radius:2px 2px 0 0;display:block}
 .bar-mini i.on{background:var(--accent)}

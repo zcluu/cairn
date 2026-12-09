@@ -54,6 +54,7 @@ RD.views.agent = function(){
               <div style="min-width:0">
                 <div class="sess-name">${U.esc(s.name)}</div>
                 <div class="sess-cmd">${U.esc(s.cmd)}</div>
+                <div class="sess-last">最近调度 ${U.esc(s.last || '—')}</div>
               </div>
               <span class="badge ${s.state === 'work' ? 'is-green' : s.state === 'wait' ? 'is-amber' : s.state === 'err' ? 'is-red' : ''}">${U.lampText(s.state)}</span>
               <div style="text-align:right;min-width:96px">

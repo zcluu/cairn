@@ -15,6 +15,8 @@ type LiveSession struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
 	Age   string `json:"age"`
+	// Last 距最近一次上报多久，浮窗用它标"最后一次调度"
+	Last string `json:"last"`
 }
 
 type Live struct {
@@ -126,7 +128,7 @@ func (s *Store) AgentLive() Live {
 				age = shortAge(t.In(CST))
 			}
 			if len(l.Sessions) < 5 {
-				l.Sessions = append(l.Sessions, LiveSession{Tool: tool, Name: name, State: st, Age: age})
+				l.Sessions = append(l.Sessions, LiveSession{Tool: tool, Name: name, State: st, Age: age, Last: shortAge(at.In(CST))})
 			}
 		}
 		if best == "" {

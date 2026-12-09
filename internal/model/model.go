@@ -82,6 +82,8 @@ type Session struct {
 	State  string `json:"state"` // work / wait / err / done / idle
 	Dur    string `json:"dur"`
 	Tokens string `json:"tokens"`
+	// Last 是最近一次 hook 上报的时间，也就是这条会话最后一次被调度
+	Last string `json:"last"`
 }
 
 type Event struct {

@@ -63,6 +63,9 @@ struct LiveSession {
     state: String,
     #[serde(default)]
     age: String,
+    /// 距最近一次上报多久，浮窗显示成「3m前」
+    #[serde(default)]
+    last: String,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

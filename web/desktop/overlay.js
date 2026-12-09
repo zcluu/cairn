@@ -101,13 +101,14 @@
 
     els.sessions.innerHTML = list.map(function (s) {
       var st = s.state === "done" ? "done" : (s.state || "idle");
+      var last = s.last ? s.last + "前" : "";
       return '<li class="session s-' + st + '">' +
         '<span class="dot"></span>' +
         '<div class="meta">' +
         '<span class="tool">' + esc(s.tool || "agent") + "</span>" +
         '<span class="name">' + esc(s.name || "—") + "</span>" +
         "</div>" +
-        '<span class="age">' + esc(s.age || "") + "</span>" +
+        '<span class="age" title="最近一次调度">' + esc(last) + "</span>" +
         "</li>";
     }).join("");
   }

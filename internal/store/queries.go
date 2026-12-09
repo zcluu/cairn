@@ -315,7 +315,8 @@ func (s *Store) Decks() ([]model.Deck, error) {
 }
 
 func (s *Store) Sessions() ([]model.Session, error) {
-	rows, err := s.DB.Query(`SELECT id,tool,name,cmd,state,tokens,duration FROM agent_sessions
+	rows, err := s.DB.Query(`SELECT id,tool,name,cmd,state,tokens,duration,started_at,COALESCE(ended_at,'')
+		FROM agent_sessions
 		ORDER BY CASE state WHEN 'work' THEN 0 WHEN 'wait' THEN 1 WHEN 'err' THEN 2 ELSE 3 END, started_at DESC`)
 	if err != nil {
 		return nil, err
@@ -324,10 +325,16 @@ func (s *Store) Sessions() ([]model.Session, error) {
 	out := []model.Session{}
 	for rows.Next() {
 		var x model.Session
-		var tool string
-		if err := rows.Scan(&x.ID, &tool, &x.Name, &x.Cmd, &x.State, &x.Tokens, &x.Dur); err != nil {
+		var tool, started, ended string
+		if err := rows.Scan(&x.ID, &tool, &x.Name, &x.Cmd, &x.State, &x.Tokens, &x.Dur, &started, &ended); err != nil {
 			return nil, err
 		}
+		// 最后一次上报时间；老数据没有 ended_at 就退回开始时间
+		ref := ended
+		if ref == "" {
+			ref = started
+		}
+		x.Last = relTimeSec(ref)
 		out = append(out, x)
 	}
 	return out, rows.Err()
