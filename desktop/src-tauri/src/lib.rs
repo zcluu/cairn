@@ -692,12 +692,9 @@ pub fn run() {
                                 ..Default::default()
                             });
                         } else if let Some(c) = &client {
-                            let url = if token.is_empty() {
-                                format!("{}/api/agent/live", base)
-                            } else {
-                                format!("{}/api/agent/live?key={}", base, token)
-                            };
-                            if let Ok(resp) = c.get(url).send() {
+                            let req = c.get(format!("{}/api/agent/live", base.trim_end_matches('/')));
+                            let req = if token.is_empty() { req } else { req.bearer_auth(&token) };
+                            if let Ok(resp) = req.send().and_then(|r| r.error_for_status()) {
                                 if let Ok(v) = resp.json::<Live>() {
                                     got = Some(v);
                                 }

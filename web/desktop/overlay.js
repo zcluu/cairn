@@ -182,8 +182,8 @@
   setTimeout(function () {
     invoke("boot_info").then(function (boot) {
       if (!boot || !boot.api) return;
-      var q = boot.key ? "?key=" + encodeURIComponent(boot.key) : "";
-      return fetch(boot.api + "/api/agent/live" + q, { cache: "no-store" })
+      var headers = boot.key ? {Authorization: "Bearer " + boot.key} : {};
+      return fetch(boot.api + "/api/agent/live", { cache: "no-store", credentials: "omit", headers: headers })
         .then(function (r) { return r.json(); })
         .then(paint);
     }).catch(function () {});
