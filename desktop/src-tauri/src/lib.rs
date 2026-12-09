@@ -66,6 +66,11 @@ struct LiveSession {
     /// 距最近一次上报多久，浮窗显示成「3m前」
     #[serde(default)]
     last: String,
+    /// 哪台机器在跑，浮窗第一行显示「工具 · 机器」
+    #[serde(default)]
+    device: String,
+    #[serde(default)]
+    seen: i64,
 }
 
 #[derive(Clone, Deserialize)]
@@ -818,6 +823,14 @@ pub fn run() {
 #[cfg(test)]
 mod notification_tests {
     use super::*;
+    #[test]
+    fn live_payload_keeps_the_device() {
+        let live: Live = serde_json::from_str(
+            r#"{"state":"work","text":"RUNNING","sessions":[{"tool":"codebuddy","name":"x","state":"work","device":"zclu"}]}"#,
+        ).unwrap();
+        assert_eq!(live.sessions[0].device, "zclu");
+    }
+
     #[test]
     fn click_targets_only_the_original_service_and_session() {
         let action: tauri_plugin_notification::ActionPerformed = serde_json::from_value(serde_json::json!({
