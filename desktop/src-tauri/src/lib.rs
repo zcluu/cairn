@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::image::Image;
 use tauri::tray::TrayIconBuilder;
@@ -35,10 +35,27 @@ struct Config {
     /// 启动时是否打开看板窗口；关掉就只留托盘和浮窗
     #[serde(default = "default_true")]
     show_window: bool,
+    /// 空闲多少分钟后自动隐藏浮窗（0 = 从不）；来任务时自动弹出
+    #[serde(default)]
+    overlay_idle_minutes: u32,
 }
 
 fn default_true() -> bool {
     true
+}
+
+/// 浮窗的空闲自动隐藏。只认四个档位，别的配置值一律当「从不」。
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum OverlayAction { Show, Hide, Keep }
+
+fn overlay_idle_action(state: &str, minutes: u32, idle_secs: u64, auto_hidden: bool) -> OverlayAction {
+    if minutes == 0 || matches!(state, "work" | "wait" | "err") {
+        return if auto_hidden { OverlayAction::Show } else { OverlayAction::Keep };
+    }
+    if idle_secs >= minutes as u64 * 60 {
+        return if auto_hidden { OverlayAction::Keep } else { OverlayAction::Hide };
+    }
+    OverlayAction::Keep
 }
 
 impl Default for Config {
@@ -49,6 +66,7 @@ impl Default for Config {
             port: 20114,
             remote_token: String::new(),
             show_window: true,
+            overlay_idle_minutes: 0,
         }
     }
 }
@@ -404,6 +422,9 @@ fn save_config(app: AppHandle, config: Config) -> Result<String, String> {
     if config.mode == "remote" && config.remote_url.trim().is_empty() {
         return Err("远程入口要填地址".into());
     }
+    if !matches!(config.overlay_idle_minutes, 0 | 1 | 5 | 10) {
+        return Err("空闲隐藏只能选 1 / 5 / 10 分钟或从不".into());
+    }
 
     let mode = config.mode.clone();
     {
@@ -728,6 +749,8 @@ pub fn run() {
                 let mut cursor: i64 = -1;
                 let mut last_live = Live::default();
                 let mut fails = 0u32;
+                let mut idle_since: Option<Instant> = None;
+                let mut auto_hidden = false;
 
                 loop {
                     let st = poll_handle.state::<AppState>();
@@ -799,6 +822,35 @@ pub fn run() {
 
                     let _ = poll_handle.emit_to("overlay", "agent", &live);
 
+                    // 空闲自动隐藏：计时只看有没有活儿，切入口/改设置后下一轮就用新值。
+                    // 手动用托盘开关过浮窗时不记 auto_hidden，绝不跟用户抢控制权。
+                    let busy = matches!(live.state.as_str(), "work" | "wait" | "err");
+                    if busy {
+                        idle_since = None;
+                    } else if idle_since.is_none() {
+                        idle_since = Some(Instant::now());
+                    }
+                    let idle_secs = idle_since.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+                    let minutes = if matches!(cfg.overlay_idle_minutes, 1 | 5 | 10) {
+                        cfg.overlay_idle_minutes
+                    } else {
+                        0
+                    };
+                    match overlay_idle_action(&live.state, minutes, idle_secs, auto_hidden) {
+                        OverlayAction::Show => {
+                            if let Some(w) = poll_handle.get_webview_window("overlay") {
+                                let _ = w.show();
+                            }
+                            auto_hidden = false;
+                        }
+                        OverlayAction::Hide => {
+                            if let Some(w) = poll_handle.get_webview_window("overlay") {
+                                let _ = w.hide();
+                            }
+                            auto_hidden = true;
+                        }
+                        OverlayAction::Keep => {}
+                    }
 
                     std::thread::sleep(Duration::from_millis(1000));
                 }
@@ -823,6 +875,20 @@ pub fn run() {
 #[cfg(test)]
 mod notification_tests {
     use super::*;
+    #[test]
+    fn overlay_hides_after_idle_and_pops_on_new_work() {
+        assert_eq!(overlay_idle_action("idle", 5, 299, false), OverlayAction::Keep);
+        assert_eq!(overlay_idle_action("idle", 5, 300, false), OverlayAction::Hide);
+        assert_eq!(overlay_idle_action("done", 5, 300, false), OverlayAction::Hide);
+        assert_eq!(overlay_idle_action("idle", 1, 60, false), OverlayAction::Hide);
+        assert_eq!(overlay_idle_action("idle", 0, 99999, false), OverlayAction::Keep);
+        assert_eq!(overlay_idle_action("idle", 0, 99999, true), OverlayAction::Show);
+        assert_eq!(overlay_idle_action("idle", 5, 900, true), OverlayAction::Keep);
+        for state in ["work", "wait", "err"] {
+            assert_eq!(overlay_idle_action(state, 5, 9999, true), OverlayAction::Show);
+        }
+    }
+
     #[test]
     fn live_payload_keeps_the_device() {
         let live: Live = serde_json::from_str(

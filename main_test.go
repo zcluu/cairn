@@ -98,6 +98,7 @@ func TestSmoke(t *testing.T) {
 		{"/rear.html", "provider_devices"},
 		{"/assets/js/views/settings.js", "s-smtp-pass"},
 		{"/desktop/overlay.js", "s.device"},
+		{"/desktop/settings.js", "overlay_idle_minutes"},
 	} {
 		code, _, raw := call(http.MethodGet, c.path, "")
 		if code != 200 || !strings.Contains(raw, c.want) {

@@ -20,6 +20,7 @@
     autostart: document.getElementById("autostart"),
     uiWindow: document.querySelector('input[name="ui"][value="window"]'),
     uiSilent: document.querySelector('input[name="ui"][value="silent"]'),
+    idleHide: document.getElementById("idle-hide"),
     showToken: document.getElementById("show-token"),
     state: document.getElementById("state"),
     save: document.getElementById("save"),
@@ -67,6 +68,7 @@
       els.url.value = c.remote_url || "";
       els.token.value = c.remote_token || "";
       (c.show_window === false ? els.uiSilent : els.uiWindow).checked = true;
+      els.idleHide.value = String(c.overlay_idle_minutes || 0);
       paintMode();
       paintUi();
       say("");
@@ -97,6 +99,7 @@
 
     var wantAuto = !!els.autostart.checked;
     var showWindow = els.uiWindow.checked;
+    var idleMinutes = parseInt(els.idleHide.value, 10) || 0;
     var autoStep = wantAuto === autoOn
       ? Promise.resolve(wantAuto)
       : invoke("set_autostart", { enabled: wantAuto });
@@ -108,7 +111,8 @@
           remote_url: url,
           port: port,
           remote_token: token,
-          show_window: showWindow
+          show_window: showWindow,
+          overlay_idle_minutes: idleMinutes
         }
       });
     }).then(function (applied) {
