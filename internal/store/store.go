@@ -122,6 +122,7 @@ func (s *Store) migrate() error {
 	}
 	// 老库补列：加过就跳过
 	for _, c := range []struct{ table, col, def string }{
+		{"agent_sessions", "external_id", "TEXT NOT NULL DEFAULT ''"},
 		{"tasks", "priority", "INTEGER DEFAULT 1"},
 		{"tasks", "detail", "TEXT DEFAULT ''"},
 		{"tasks", "archived", "INTEGER DEFAULT 0"},
@@ -131,7 +132,8 @@ func (s *Store) migrate() error {
 	} {
 		s.DB.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.col + ` ` + c.def)
 	}
-	return nil
+	_, err := s.DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_external ON agent_sessions(tool,external_id) WHERE external_id<>''`)
+	return err
 }
 
 func NewID(prefix string) string {

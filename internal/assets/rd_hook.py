@@ -152,6 +152,7 @@ def run_hook(harness):
 
     body = {
         "tool": harness,
+        "session_id": payload.get("session_id") or payload.get("thread_id") or "",
         "name": session_name(harness, payload),
         "cmd": "",
         "state": EVENT_STATE.get(event, "work"),

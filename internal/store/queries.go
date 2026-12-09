@@ -566,23 +566,35 @@ func (s *Store) AddActivity(kind, obj, detail, source string) error {
 	return err
 }
 
-// UpsertSession 供 hook 调用：同一个 name 视为同一会话。
-func (s *Store) UpsertSession(tool, name, cmd, state, tokens string) (*model.Session, error) {
+// 旧 hook 没有外部 ID，只在同工具的旧会话里按名称匹配。
+func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string) (*model.Session, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	now := Now().Format(time.RFC3339)
 	var id string
-	err := s.DB.QueryRow(`SELECT id FROM agent_sessions WHERE name=?`, name).Scan(&id)
+	if externalID != "" {
+		err = tx.QueryRow(`SELECT id FROM agent_sessions WHERE tool=? AND external_id=?`, tool, externalID).Scan(&id)
+	} else {
+		err = tx.QueryRow(`SELECT id FROM agent_sessions WHERE tool=? AND external_id='' AND name=?`, tool, name).Scan(&id)
+	}
 	if err == sql.ErrNoRows {
 		id = NewID("s")
-		_, err = s.DB.Exec(`INSERT INTO agent_sessions(id,tool,name,cmd,state,started_at,tokens,duration)
-			VALUES(?,?,?,?,?,?,?,'')`, id, tool, name, cmd, state, now, tokens)
+		_, err = tx.Exec(`INSERT INTO agent_sessions(id,tool,external_id,name,cmd,state,started_at,tokens,duration)
+			VALUES(?,?,?,?,?,?,?,?,'')`, id, tool, externalID, name, cmd, state, now, tokens)
 	} else if err == nil {
 		// ended_at 一律写当前时间：
 		// 终态时它是完成时间，活跃时它是心跳——浮窗靠它判断这条会话还活着没有。
 		end := now
-		_, err = s.DB.Exec(`UPDATE agent_sessions SET state=?, ended_at=?, tokens=? WHERE id=?`,
-			state, end, tokens, id)
+		_, err = tx.Exec(`UPDATE agent_sessions SET state=?, ended_at=?, tokens=?, name=? WHERE id=?`,
+			state, end, tokens, name, id)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &model.Session{ID: id, Name: name, Cmd: cmd, State: state, Tokens: tokens}, nil
