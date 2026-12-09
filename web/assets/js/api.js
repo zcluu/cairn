@@ -140,7 +140,7 @@ RD.api = (function(){
     const now = Date.now();
     if (s.state === 'wait' && now - (notedAt.get(s.id) || 0) < 30000) return;
     notedAt.set(s.id, now);
-    const what = s.state === 'wait' ? '等待确认' : '出错';
+    const what = s.state === 'wait' ? '等待确认' : s.state === 'done' ? '已完成' : '出错';
     const n = new Notification('Cairn · ' + (s.tool || 'agent'), {
       body: (s.name || '') + ' · ' + what,
       tag: 'cairn-' + s.id
@@ -167,7 +167,7 @@ RD.api = (function(){
     if (seenStates){
       sessions.forEach(s => {
         const was = seenStates.get(s.id);
-        if (was && was !== s.state && (s.state === 'wait' || s.state === 'err')) notifySession(s);
+        if (was && was !== s.state && (s.state === 'wait' || s.state === 'err' || s.state === 'done')) notifySession(s);
       });
     }
     seenStates = new Map(sessions.map(s => [s.id, s.state]));

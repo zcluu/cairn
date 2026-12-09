@@ -76,6 +76,8 @@ struct Live {
     main: String,
     #[serde(default)]
     sessions: Vec<LiveSession>,
+    #[serde(default, skip_serializing)]
+    completed: Option<Vec<String>>,
     #[serde(default)]
     work: i64,
     #[serde(default)]
@@ -669,6 +671,8 @@ pub fn run() {
                     .ok();
 
                 let mut last_state = String::from("");
+                let mut completion_base = String::new();
+                let mut completed_before: Option<std::collections::HashSet<String>> = None;
                 let mut last_live = Live::default();
                 let mut fails = 0u32;
 
@@ -701,6 +705,26 @@ pub fn run() {
                         }
                     }
 
+                    if completion_base != base {
+                        completed_before = None;
+                        completion_base = base.clone();
+                    }
+                    if let Some(v) = got.as_ref().filter(|v| v.state != "offline") {
+                        let completed: std::collections::HashSet<_> = match &v.completed {
+                            Some(names) => names.iter().cloned().collect(),
+                            None => v.sessions.iter().filter(|s| s.state == "done")
+                                .map(|s| s.name.clone()).collect(),
+                        };
+                        if let Some(previous) = &completed_before {
+                            for name in completed.difference(previous) {
+                                if let Err(err) = poll_handle.notification().builder().title("Cairn")
+                                    .body(format!("{} 已完成", name)).show() {
+                                    eprintln!("无法发送完成提醒：{err}");
+                                }
+                            }
+                        }
+                        completed_before = Some(completed);
+                    }
                     let live = match got {
                         Some(v) => {
                             fails = 0;
@@ -733,13 +757,26 @@ pub fn run() {
 
                     let _ = poll_handle.emit_to("overlay", "agent", &live);
 
-                    if live.state != last_state && (live.state == "wait" || live.state == "err") {
-                        let _ = poll_handle
-                            .notification()
-                            .builder()
-                            .title("Cairn")
-                            .body(&live.text)
-                            .show();
+                    // 等待和出错仍按托盘状态提醒。
+                    if live.state != last_state {
+                        let suffix = match live.state.as_str() {
+                            "wait" => "等待确认",
+                            "err" => "出错",
+                            _ => "",
+                        };
+                        if !suffix.is_empty() {
+                            let body = if live.main.is_empty() {
+                                suffix.to_string()
+                            } else {
+                                format!("{} {}", live.main, suffix)
+                            };
+                            let _ = poll_handle
+                                .notification()
+                                .builder()
+                                .title("Cairn")
+                                .body(&body)
+                                .show();
+                        }
                     }
                     last_state = live.state.clone();
 

@@ -20,15 +20,16 @@ type LiveSession struct {
 }
 
 type Live struct {
-	State    string        `json:"state"` // work / wait / err / done / idle
-	Text     string        `json:"text"`  // 一行摘要，托盘提示用它
-	Main     string        `json:"main"`
-	Work     int           `json:"work"`
-	Wait     int           `json:"wait"`
-	Err      int           `json:"err"`
-	Late     int           `json:"late"`
-	Due      string        `json:"due"`
-	Sessions []LiveSession `json:"sessions"`
+	State     string        `json:"state"` // work / wait / err / done / idle
+	Text      string        `json:"text"`  // 一行摘要，托盘提示用它
+	Main      string        `json:"main"`
+	Work      int           `json:"work"`
+	Wait      int           `json:"wait"`
+	Err       int           `json:"err"`
+	Late      int           `json:"late"`
+	Due       string        `json:"due"`
+	Sessions  []LiveSession `json:"sessions"`
+	Completed []string      `json:"completed"` // 最近完成的会话，不受浮窗五条上限影响
 }
 
 // shortAge 把时间差压成 3m / 2h / 1d，浮窗一行放得下。
@@ -58,7 +59,18 @@ const (
 )
 
 func (s *Store) AgentLive() Live {
-	l := Live{Sessions: []LiveSession{}}
+	l := Live{Sessions: []LiveSession{}, Completed: []string{}}
+	cutoff := Now().Add(-doneTTL).Format(time.RFC3339)
+	if rows, err := s.DB.Query(`SELECT name FROM agent_sessions WHERE state='done'
+		AND COALESCE(NULLIF(ended_at,''),started_at) >= ?`, cutoff); err == nil {
+		for rows.Next() {
+			var name string
+			if rows.Scan(&name) == nil {
+				l.Completed = append(l.Completed, name)
+			}
+		}
+		rows.Close()
+	}
 
 	rows, err := s.DB.Query(`SELECT COALESCE(tool,''), name, state, started_at, COALESCE(ended_at,'')
 		FROM agent_sessions
@@ -150,6 +162,8 @@ func (s *Store) AgentLive() Live {
 		l.Text = "WAITING"
 	case "work":
 		l.Text = "RUNNING"
+	case "done":
+		l.Text = "DONE"
 	default:
 		if l.Late > 0 {
 			l.Text = "IDLE · " + strconv.Itoa(l.Late) + " LATE"
