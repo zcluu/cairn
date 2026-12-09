@@ -54,6 +54,56 @@ func TestSessionIdentity(t *testing.T) {
 	}
 }
 
+func TestAdoptsLegacySessionOnFirstExternalID(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	legacy, err := s.UpsertSession("codebuddy", "", "same project", "", "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.UpsertSession("codebuddy", "ext-1", "same project", "", "work", "")
+	if err != nil || row.ID != legacy.ID {
+		t.Fatalf("legacy row not adopted: %v %v", row, err)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM agent_sessions`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("expected a single session, got %d (%v)", n, err)
+	}
+
+	// 心跳断掉的旧记录不该被认领，否则新对话会挂在几天前的会话上。
+	if _, err := s.DB.Exec(`UPDATE agent_sessions SET external_id='', ended_at=? WHERE id=?`,
+		Now().Add(-time.Hour).Format(time.RFC3339), legacy.ID); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.UpsertSession("codebuddy", "ext-2", "same project", "", "work", "")
+	if err != nil || next.ID == legacy.ID {
+		t.Fatalf("stale legacy row must not be adopted: %v %v", next, err)
+	}
+}
+
+func TestStaleWorkIsNotRunning(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	row, err := s.UpsertSession("codebuddy", "", "forgotten", "", "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE agent_sessions SET ended_at=? WHERE id=?`,
+		Now().Add(-time.Hour).Format(time.RFC3339), row.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Sessions()
+	if err != nil || len(list) != 1 || list[0].State != "done" {
+		t.Fatalf("silent session still looks active: %+v %v", list, err)
+	}
+}
+
 func TestRecentCompletionWhileOtherSessionsWait(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {

@@ -54,9 +54,10 @@ func shortAge(t time.Time) string {
 // 浮窗只展示"还新鲜"的会话，避免一堆陈年状态堆着。
 // 完成后很快就收掉，活跃状态靠心跳续命。
 const (
-	doneTTL = 30 * time.Second // 完成：30 秒后不再展示
-	errTTL  = 5 * time.Minute  // 出错：留 5 分钟给你看到
-	liveTTL = 10 * time.Minute // 在跑 / 待确认：10 分钟没有任何上报就当结束
+	doneTTL  = 30 * time.Second // 完成：30 秒后不再展示
+	errTTL   = 5 * time.Minute  // 出错：留 5 分钟给你看到
+	liveTTL  = 10 * time.Minute // 在跑 / 待确认：10 分钟没有任何上报就当结束
+	adoptTTL = 5 * time.Minute  // 旧 hook 的同名会话在这个时间内还热着，就认作同一个会话
 )
 
 func (s *Store) AgentLive() Live {

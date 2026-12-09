@@ -335,6 +335,13 @@ func (s *Store) Sessions() ([]model.Session, error) {
 			ref = started
 		}
 		x.Last = relTimeSec(ref)
+		// 心跳断了就不该再显示成"在跑"：默认窗口里也不会有它，
+		// 列表里留个永久的 RUNNING 只会让人以为它还活着。
+		if x.State == "work" || x.State == "wait" {
+			if at, perr := time.Parse(time.RFC3339, ref); perr == nil && Now().Sub(at.In(CST)) > liveTTL {
+				x.State = "done"
+			}
+		}
 		out = append(out, x)
 	}
 	return out, rows.Err()
@@ -577,6 +584,13 @@ func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string)
 	var id, previous string
 	if externalID != "" {
 		err = tx.QueryRow(`SELECT id,state FROM agent_sessions WHERE tool=? AND external_id=?`, tool, externalID).Scan(&id, &previous)
+		if err == sql.ErrNoRows {
+			// 同一段对话从旧 hook 换到带外部 ID 的 hook 时，先认领还热着的同名记录，
+			// 否则它会以两条会话的形式各记一半。
+			if legacyID, legacyState, ok := adoptLegacy(tx, tool, name, externalID); ok {
+				id, previous, err = legacyID, legacyState, nil
+			}
+		}
 	} else {
 		err = tx.QueryRow(`SELECT id,state FROM agent_sessions WHERE tool=? AND external_id='' AND name=?`, tool, name).Scan(&id, &previous)
 	}
@@ -603,6 +617,26 @@ func (s *Store) UpsertSession(tool, externalID, name, cmd, state, tokens string)
 		return nil, err
 	}
 	return &model.Session{ID: id, Name: name, Cmd: cmd, State: state, Tokens: tokens}, nil
+}
+
+// 旧版 hook 只能按工具 + 名称记录，落在 external_id=” 的行上。
+// 升级后第一次带外部 ID 上报时，如果这条记录还在心跳，就把外部 ID 补上。
+func adoptLegacy(tx *sql.Tx, tool, name, externalID string) (string, string, bool) {
+	var id, state, heard string
+	err := tx.QueryRow(`SELECT id,state,COALESCE(NULLIF(ended_at,''),started_at)
+		FROM agent_sessions WHERE tool=? AND external_id='' AND name=?
+		ORDER BY COALESCE(NULLIF(ended_at,''),started_at) DESC LIMIT 1`, tool, name).Scan(&id, &state, &heard)
+	if err != nil {
+		return "", "", false
+	}
+	at, perr := time.Parse(time.RFC3339, heard)
+	if perr != nil || Now().Sub(at.In(CST)) > adoptTTL {
+		return "", "", false
+	}
+	if _, err := tx.Exec(`UPDATE agent_sessions SET external_id=? WHERE id=?`, externalID, id); err != nil {
+		return "", "", false
+	}
+	return id, state, true
 }
 
 func (s *Store) AddFile(f model.File, bytes int64, sha, path, periodID string) (string, error) {

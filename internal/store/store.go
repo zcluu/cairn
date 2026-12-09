@@ -135,7 +135,34 @@ func (s *Store) migrate() error {
 		s.DB.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.col + ` ` + c.def)
 	}
 	_, err := s.DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_external ON agent_sessions(tool,external_id) WHERE external_id<>''`)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.ensureRules()
+}
+
+// ensureRules 只在规则表为空时补上默认项，老库已有规则就不动。
+func (s *Store) ensureRules() error {
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM notify_rules`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	// 汇总类默认关着，想要再打开；Agent 完成是即时提醒，默认开。
+	rules := []struct {
+		id, name, trigger, at, ch string
+		on                        int
+	}{
+		{"r_daily", "每日汇总", "每天 08:30", "08:30", "钉钉,邮件", 0},
+		{"r_week", "每周汇总", "每周一 09:00", "09:00", "钉钉,邮件", 0},
+		{"r_agent", "Agent 完成", "会话结束或出错时", "即时", "钉钉,邮件", 1},
+	}
+	for _, r := range rules {
+		if _, err := s.DB.Exec(`INSERT INTO notify_rules(id,name,trigger,at,channels,enabled)
+			VALUES(?,?,?,?,?,?)`, r.id, r.name, r.trigger, r.at, r.ch, r.on); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func NewID(prefix string) string {

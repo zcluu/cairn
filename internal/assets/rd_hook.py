@@ -107,6 +107,20 @@ def session_name(tool, payload):
     return f"{tool} · {project}"[:80]
 
 
+def session_key(payload):
+    """会话身份：优先 session_id；有些 harness 只在 transcript_path 里带。
+
+    没有它就只能按名称认，两个窗口撞同名时会被记成同一段对话，
+    缺了它同一段对话又会因为换了来源被记成两条。
+    """
+    sid = str(payload.get("session_id") or payload.get("thread_id") or "").strip()
+    if not sid:
+        path = str(payload.get("transcript_path") or "")
+        if path:
+            sid = os.path.splitext(os.path.basename(path.replace("\\", "/")))[0].strip()
+    return sid
+
+
 def send(body):
     """真正发请求的那一半，在独立进程里跑。"""
     url, token = load_cfg()
@@ -152,7 +166,7 @@ def run_hook(harness):
 
     body = {
         "tool": harness,
-        "session_id": payload.get("session_id") or payload.get("thread_id") or "",
+        "session_id": session_key(payload),
         "name": session_name(harness, payload),
         "cmd": "",
         "state": EVENT_STATE.get(event, "work"),
