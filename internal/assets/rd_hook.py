@@ -154,6 +154,10 @@ def run_hook(harness):
             payload = json.loads(raw)
         except Exception:
             payload = {}
+    else:
+        # 有些 harness 会不带任何事件内容地空跑一次钩子。
+        # 那不是"在跑"，什么都不发——否则它会一直把状态续成 work。
+        return 0
 
     event = str(payload.get("hook_event_name") or payload.get("event") or "")
 
