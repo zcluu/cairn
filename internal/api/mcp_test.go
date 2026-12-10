@@ -198,6 +198,10 @@ func TestEveryToolCallable(t *testing.T) {
 	}
 
 	callOK(t, s, "meeting_list", nil)
+	callOK(t, s, "meeting_state", map[string]any{"id": period, "state": "paused"})
+	callOK(t, s, "meeting_state", map[string]any{"id": period, "state": "upcoming"})
+	callOK(t, s, "meeting_pause", map[string]any{"paused": true})
+	callOK(t, s, "meeting_pause", map[string]any{"paused": false})
 	callOK(t, s, "meeting_current", nil)
 	callOK(t, s, "meeting_read", map[string]any{"id": period})
 	callOK(t, s, "meeting_attach", map[string]any{"kind": "deck", "id": did, "period_id": period})

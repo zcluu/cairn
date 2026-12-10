@@ -7,14 +7,9 @@ import (
 	"researchd/internal/model"
 )
 
-// MeetingConfig 是组会安排。days 是周几（0=周日..6=周六），hour 是 24 小时制的 "15:04"。
-// 存在 settings 里，默认周一(1)、周四(4) 14:00。
-type MeetingConfig struct {
-	Days []int  `json:"days"`
-	Hour string `json:"hour"`
-}
-
-func (s *Store) MeetingConfig() MeetingConfig {
+// MeetingConfig 读组会安排。days 是周几（0=周日..6=周六），hour 是 24 小时制的 "15:04"。
+// 存在 settings 里，默认周一(1)、周四(4) 14:00；paused=1 表示整体暂停自动排期。
+func (s *Store) MeetingConfig() model.MeetingConfig {
 	dayStr := s.Setting("meeting_days", "1,4")
 	hour := s.Setting("meeting_hour", "14:00")
 	days := []int{}
@@ -30,13 +25,17 @@ func (s *Store) MeetingConfig() MeetingConfig {
 	if len(hour) != 5 {
 		hour = "14:00"
 	}
-	return MeetingConfig{Days: days, Hour: hour}
+	return model.MeetingConfig{Days: days, Hour: hour, Paused: s.Setting("meeting_paused", "0") == "1"}
 }
 
 // EnsurePeriods 按当前组会安排补齐未来的时段：已存在的日期不重复建，
 // 历史的、挂着资料的时段一律不动。每次改组会设置后调用一次即可。
 func (s *Store) EnsurePeriods() error {
 	cfg := s.MeetingConfig()
+	// 整体暂停时不再补新时段；已有的不动（用户主动设的状态全部保留）。
+	if cfg.Paused {
+		return nil
+	}
 	now := Now()
 	existing := map[string]bool{}
 	rows, err := s.DB.Query(`SELECT at FROM periods`)
@@ -50,9 +49,9 @@ func (s *Store) EnsurePeriods() error {
 	}
 	rows.Close()
 
-	// 覆盖未来 8 周，最多生成 16 个边界。
+	// 只补齐最近 4 个未来边界，避免历史列表被一堆未来时段刷屏。
 	count := 0
-	for i := 0; i < 60 && count < 16; i++ {
+	for i := 0; i < 40 && count < 4; i++ {
 		day := now.AddDate(0, 0, i)
 		hit := false
 		for _, d := range cfg.Days {

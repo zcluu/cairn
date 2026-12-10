@@ -45,7 +45,14 @@ type Meeting struct {
 	Date  string   `json:"date"`
 	Label string   `json:"label"`
 	Items []string `json:"items"`
-	State string   `json:"state"` // upcoming / archived
+	State string   `json:"state"` // upcoming / archived / paused / skipped
+}
+
+// MeetingConfig 是组会安排，下发到前端用于显示开会时间。
+type MeetingConfig struct {
+	Days    []int  `json:"days"`
+	Hour    string `json:"hour"`
+	Paused  bool   `json:"paused"`
 }
 
 type Deck struct {
@@ -149,6 +156,7 @@ type Bootstrap struct {
 	Sessions []Session  `json:"sessions"`
 	Events   []Event    `json:"events"`
 	Notes    []Journal  `json:"notes"`
+	Meeting  MeetingConfig `json:"meeting"`
 	Files    []File     `json:"files"`
 	Outputs  []Output   `json:"outputs"`
 	Rules    []Rule     `json:"rules"`

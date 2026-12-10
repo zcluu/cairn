@@ -22,8 +22,15 @@ RD.views.meetings = function(){
   }
   while (cells.length % 7 !== 0) cells.push({out:true});
 
-  const next = D.MEETINGS.find(x => x.state === 'upcoming');
+  // 后端按日期升序返回：第一个 upcoming 才是最近的一次。
+  // 排除 paused / skipped，别把用户主动停掉的当成下一次。
+  const upcoming = D.MEETINGS.filter(x => x.state === 'upcoming')
+                             .sort((a,b) => a.date.localeCompare(b.date));
+  const next = upcoming[0];
   const upcomingDays = next ? U.daysUntil(next.date) : 0;
+  const meetingHour = (D.MEETING && D.MEETING.hour) || '14:00';
+  const isPaused = !!(D.MEETING && D.MEETING.paused);
+  const history = D.MEETINGS.filter(x => x.state !== 'upcoming');
 
   return `
   <div class="view-inner">
@@ -33,6 +40,8 @@ RD.views.meetings = function(){
         <div class="page-sub">按边界归档资料 · 与每日汇总共用同一套摘要引擎</div>
       </div>
       <div class="spacer"></div>
+      <button class="btn ${isPaused ? 'is-primary' : ''}" onclick="toggleMeetingPause(${isPaused})">
+        ${isPaused ? '▶ 恢复自动排期' : '⏸ 暂停自动排期'}</button>
       <button class="btn is-primary" onclick="RD.ui.digest('meeting')">生成组会摘要</button>
     </div>
 
@@ -70,7 +79,7 @@ RD.views.meetings = function(){
           <div class="period-card">
             <div class="period-label">当前时段</div>
             <div class="countdown"><span class="cd-num">${Math.max(0, upcomingDays)}</span><span class="cd-unit">天后</span></div>
-            <div class="cd-when">${next.date} ${U.weekday(next.date)} 19:00</div>
+            <div class="cd-when">${next.date} ${U.weekday(next.date)} ${meetingHour}</div>
           </div>
           <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;font-size:12.5px">
             ${next.items.map(i => `
@@ -96,26 +105,68 @@ RD.views.meetings = function(){
     <div class="panel">
       <div class="panel-head">
         <div class="panel-title">历史时段</div>
-        <div class="panel-actions"><span class="small faint">共 ${D.MEETINGS.length} 次</span></div>
+        <div class="panel-actions"><span class="small faint">${history.length} 次 · 只列已过去或你手动停掉的</span></div>
       </div>
       <div class="panel-body">
         <div class="period-list">
-          ${D.MEETINGS.map(m => `
-            <div class="period-row ${m.state === 'upcoming' ? 'is-current' : ''}">
+          ${history.map(m => `
+            <div class="period-row">
               <div class="pr-when"><b>${U.esc(m.label)}</b>${m.date}</div>
               <div class="pr-items">${m.items.map(i => `<span class="chip is-line">${U.esc(i)}</span>`).join('') || '<span class="faint small">无材料</span>'}
                 ${((D.NOTES||[]).filter(n => n.period_id === m.id).length) ? `<span class="chip">日志 ${(D.NOTES||[]).filter(n => n.period_id === m.id).length}</span>` : ''}</div>
               <div class="pr-stat">
-                ${m.state === 'upcoming' ? '<span class="badge is-amber">进行中</span>' : '<span class="badge">已归档</span>'}
+                ${stateBadge(m.state)}
                 <button class="btn is-mini is-ghost" onclick="noteEditorFor('${m.id}')">记日志</button>
+                <button class="btn is-mini is-ghost" onclick="periodState('${m.id}','upcoming')">恢复</button>
                 <a class="btn is-mini is-ghost" href="/decks">打开</a>
               </div>
-            </div>`).join('') || '<div class="empty">还没有组会记录</div>'}
+            </div>`).join('') || '<div class="empty">还没有历史组会</div>'}
         </div>
       </div>
     </div>
+
+    ${upcoming.length > 1 ? `
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">接下来的组会</div>
+        <div class="panel-actions"><span class="small faint">${upcoming.length - 1} 次待开</span></div>
+      </div>
+      <div class="panel-body">
+        <div class="period-list">
+          ${upcoming.slice(1).map(m => `
+            <div class="period-row">
+              <div class="pr-when"><b>${U.esc(m.label)}</b>${m.date} ${meetingHour}</div>
+              <div class="pr-items"><span class="faint small">还没到，可暂停或跳过</span></div>
+              <div class="pr-stat">
+                <span class="badge is-amber">待开</span>
+                <button class="btn is-mini is-ghost" onclick="periodState('${m.id}','paused')">暂停</button>
+                <button class="btn is-mini is-ghost" onclick="periodState('${m.id}','skipped')">跳过</button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>` : ''}
   </div>`;
 };
+
+function stateBadge(state){
+  if (state === 'paused')  return '<span class="badge is-amber">已暂停</span>';
+  if (state === 'skipped') return '<span class="badge">已跳过</span>';
+  return '<span class="badge">已归档</span>';
+}
+
+// 手动改某次组会状态：upcoming / paused / skipped / archived
+function periodState(id, state){
+  RD.api.post('/api/meetings/' + encodeURIComponent(id) + '/state', {state})
+    .then(() => RD.ui.toast('已更新')).catch(e => RD.ui.toast(e.message));
+}
+
+// 整体暂停/恢复自动排期
+function toggleMeetingPause(paused){
+  RD.api.saveSettings({meeting_paused: paused ? '0' : '1'})
+    .then(() => RD.ui.toast(paused ? '已恢复自动排期' : '已暂停自动排期'))
+    .catch(e => RD.ui.toast(e.message));
+}
 
 function eventsOf(date){
   const U = RD.util, D = RD.data;

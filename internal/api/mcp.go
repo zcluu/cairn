@@ -255,6 +255,12 @@ func mcpTools() []map[string]any {
 		tool("meeting_materials", "一次组会的全部资料：deck、日志正文、文件。做 PPT 前先用它确认时间范围内的材料", map[string]any{
 			"id": str("组会 id"),
 		}, "id"),
+		tool("meeting_state", "手动设置一次组会状态：upcoming / paused / skipped / archived", map[string]any{
+			"id": str("组会 id"), "state": str("目标状态"),
+		}, "id", "state"),
+		tool("meeting_pause", "暂停/恢复自动排期。暂停后不再补新时段，已有时段不受影响", map[string]any{
+			"paused": boolean("true 暂停，false 恢复"),
+		}, "paused"),
 
 		// ---------------------------------------------------------- 人工日志
 		tool("note_append", "记一条人工/组会日志（有正文，不再是事件流水）。可传 period_id 挂到某次组会", map[string]any{
@@ -1019,6 +1025,28 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 			return fail(err.Error())
 		}
 		return ok(m)
+
+	case "meeting_state":
+		id, state := a.str("id"), a.str("state")
+		valid := map[string]bool{"upcoming": true, "paused": true, "skipped": true, "archived": true}
+		if !valid[state] {
+			return fail("state 只能是 upcoming / paused / skipped / archived")
+		}
+		if err := s.st.SetPeriodState(id, state); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("meetings")
+		return ok(map[string]bool{"ok": true})
+
+	case "meeting_pause":
+		v := "0"
+		if a.bool("paused") {
+			v = "1"
+		}
+		if err := s.st.SetSetting("meeting_paused", v); err != nil {
+			return fail(err.Error())
+		}
+		return ok(map[string]any{"ok": true, "paused": v == "1"})
 
 	case "lib_list":
 		kind := a.str("kind")

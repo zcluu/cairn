@@ -93,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/upload/ticket", s.handleUploadTicket)
 	mux.HandleFunc("PUT /api/upload", s.handleTicketUpload)
 	mux.HandleFunc("GET /api/meetings/{id}/archive", s.handlePeriodArchive)
+	mux.HandleFunc("POST /api/meetings/{id}/state", s.handlePeriodState)
 
 	// 钩子安装器（公开下载，脚本里没有密钥）
 	mux.HandleFunc("GET /install.sh", s.handleAsset)
@@ -579,6 +580,29 @@ func (s *Server) handleTokenRotate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePeriodState 手动控制一次组会：upcoming / paused / skipped / archived。
+func (s *Server) handlePeriodState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	valid := map[string]bool{"upcoming": true, "paused": true, "skipped": true, "archived": true}
+	if !valid[body.State] {
+		writeErr(w, http.StatusBadRequest, "state 只能是 upcoming / paused / skipped / archived")
+		return
+	}
+	if err := s.st.SetPeriodState(id, body.State); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.hub.Broadcast("meetings")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // handlePeriodArchive 把一次组会挂着的材料打成一个 zip。
 func (s *Server) handlePeriodArchive(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -872,7 +896,7 @@ func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	keys := []string{"dingtalk_webhook", "dingtalk_secret", "smtp_host", "smtp_port",
 		"smtp_user", "smtp_pass", "smtp_to", "storage_dir", "public_url",
-		"meeting_days", "meeting_hour"}
+		"meeting_days", "meeting_hour", "meeting_paused"}
 	out := map[string]string{}
 	for _, k := range keys {
 		out[k] = s.st.Setting(k, "")
@@ -892,7 +916,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		"dingtalk_webhook": true, "dingtalk_secret": true,
 		"smtp_host": true, "smtp_port": true, "smtp_user": true,
 		"smtp_pass": true, "smtp_to": true, "public_url": true,
-		"meeting_days": true, "meeting_hour": true,
+		"meeting_days": true, "meeting_hour": true, "meeting_paused": true,
 	}
 	meetingChanged := false
 	if _, ok := body["meeting_days"]; ok {

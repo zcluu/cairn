@@ -193,6 +193,7 @@ RD.api = (function(){
     RD.data.SESSIONS     = sessions;
     RD.data.EVENTS       = b.events    || [];
     RD.data.NOTES        = b.notes     || [];
+    RD.data.MEETING      = b.meeting   || {days:[1,4], hour:'14:00', paused:false};
     RD.data.FILES        = b.files     || [];
     RD.data.OUTPUTS      = b.outputs   || [];
     RD.data.NOTIFY_RULES = b.rules     || [];
