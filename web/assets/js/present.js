@@ -96,7 +96,6 @@
 
     document.title = d.name + " · 放映";
     els.name.textContent = d.name;
-    els.meta.textContent = pages.length + " 页";
 
     els.body.innerHTML = pages.map(function (p, i) {
       return p.html.replace("<section", '<section data-i="' + i + '"');
@@ -117,12 +116,31 @@
     // 讲稿跟着页走，后端已经单独给了 notes 列
     state.notes = pages.map(function (p) { return p.notes || ""; });
 
+    var hidden = state.slides.filter(function (_, i) { return isHidden(i); }).length;
+    els.meta.textContent = pages.length + " 页" + (hidden ? " · " + hidden + " 页隐藏" : "");
+
     els.empty.hidden = true;
     els.body.addEventListener("scroll", checkCue, { passive: true });
 
-    goto(0, { silent: true });
+    var first = step(-1, 1);
+    goto(first < 0 ? 0 : first, { silent: true });
     claimDeck();
     connect();
+  }
+
+  /* ------------------------------------------------------------ 隐藏页 */
+
+  // 隐藏页编辑时照常存在，放映翻页时跳过；总览里点它仍可手动跳过去
+  function isHidden(i) {
+    var s = state.slides[i];
+    return !!(s && s.getAttribute("data-hidden"));
+  }
+
+  function step(from, dir) {
+    for (var i = from + dir; i >= 0 && i < state.slides.length; i += dir) {
+      if (!isHidden(i)) return i;
+    }
+    return -1;
   }
 
   // 打开就把遥控指到这份 deck，手机端立刻跟过来
@@ -168,8 +186,8 @@
     els.body.scrollTop = 0;
 
     els.count.textContent = (state.cur + 1) + " / " + n;
-    els.prev.disabled = state.cur === 0;
-    els.next.disabled = state.cur === n - 1;
+    els.prev.disabled = step(state.cur, -1) < 0;
+    els.next.disabled = step(state.cur, 1) < 0;
     els.progress.style.width = ((state.cur + 1) / n * 100) + "%";
 
     renderNotes();
@@ -183,13 +201,13 @@
   }
 
   function next() {
-    if (state.cur >= state.slides.length - 1) return;
-    goto(state.cur + 1);
+    var to = step(state.cur, 1);
+    if (to >= 0) goto(to);
   }
 
   function prev() {
-    if (state.cur <= 0) return;
-    goto(state.cur - 1);
+    var to = step(state.cur, -1);
+    if (to >= 0) goto(to);
   }
 
   // 一页装不下时给个提示，免得以为下面还有一页
@@ -215,10 +233,12 @@
     els.overviewGrid.innerHTML = state.slides.map(function (slide, i) {
       var h = slide.querySelector("h1, h2, h3");
       var label = h ? String(h.textContent || "").trim().slice(0, 30) : "";
-      return '<button type="button" class="thumb" data-thumb="' + i + '">' +
+      var hidden = slide.getAttribute("data-hidden");
+      return '<button type="button" class="thumb' + (hidden ? " is-hidden" : "") +
+        '" data-thumb="' + i + '">' +
         '<div class="thumb-frame"><div class="thumb-canvas">' + slide.outerHTML + "</div></div>" +
         '<span class="thumb-no">' + pad(i + 1) + "</span>" +
-        '<span class="thumb-title">' + esc(label) + "</span></button>";
+        '<span class="thumb-title">' + esc(label) + (hidden ? " · 隐藏" : "") + "</span></button>";
     }).join("");
 
     // 缩略图里的 id 会和外层重复，去掉
@@ -381,10 +401,12 @@
       prev();
     } else if (key === "Home") {
       e.preventDefault();
-      goto(0);
+      var first = step(-1, 1);
+      goto(first < 0 ? 0 : first);
     } else if (key === "End") {
       e.preventDefault();
-      goto(n - 1);
+      var last = step(n, -1);
+      goto(last < 0 ? n - 1 : last);
     } else if (key === "o" || key === "O") {
       e.preventDefault();
       els.overview.hidden ? openOverview() : closeOverview();

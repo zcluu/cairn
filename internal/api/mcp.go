@@ -352,7 +352,7 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		"guide": "sys_guide", "digest": "sys_digest",
 		"download_period": "meeting_archive", "list_items": "lib_list",
 		"read_item": "lib_read", "create_upload": "file_upload_ticket",
-		"log_append": "note_append",
+		"log_append":    "note_append",
 		"task_timeline": "task_notes", "deck_write_page": "deck_slide_write",
 		"meeting_current": "meeting_list",
 	}
@@ -1262,9 +1262,18 @@ func (s *Server) exportDeck(id string) (string, bool) {
 	}
 
 	var pages strings.Builder
+	kept := 0
 	for _, p := range doc.Pages {
+		// 隐藏页只在编辑时保留，导出给别人看时直接跳过
+		if deckPageHidden(p.HTML) {
+			continue
+		}
 		pages.WriteString(p.HTML)
 		pages.WriteString("\n")
+		kept++
+	}
+	if kept == 0 {
+		return "所有页都标记为隐藏，没有可导出的页", true
 	}
 
 	html := "<!DOCTYPE html>\n<html lang=\"zh-CN\" data-theme=\"default\">\n<head>\n" +
@@ -1282,6 +1291,15 @@ func (s *Server) exportDeck(id string) (string, bool) {
 	}
 	s.st.AddActivity("deck", doc.Name, "导出 HTML", "MCP")
 	return fmt.Sprintf("已导出：%s\n文件 id：%s\n下载地址：/api/files/%s?dl=1", name, fileID, fileID), false
+}
+
+// deckPageHidden 判断一页是否被标记为隐藏：只看 section 起始标签上的 data-hidden。
+func deckPageHidden(html string) bool {
+	end := strings.Index(html, ">")
+	if end < 0 {
+		return false
+	}
+	return strings.Contains(html[:end], "data-hidden")
 }
 
 // saveFile 与上传接口共用一套落盘规则。

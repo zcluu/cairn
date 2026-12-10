@@ -252,3 +252,53 @@ func TestEveryToolCallable(t *testing.T) {
 	callOK(t, s, "deck_delete", map[string]any{"id": did})
 	callOK(t, s, "meeting_skip", map[string]any{"id": period})
 }
+
+// 隐藏标记只看 section 起始标签，正文里出现同样的字不算
+func TestDeckPageHidden(t *testing.T) {
+	cases := []struct {
+		html string
+		want bool
+	}{
+		{`<section class="slide" data-hidden="1"><h1>x</h1></section>`, true},
+		{`<section class="slide" data-hidden><h1>x</h1></section>`, true},
+		{`<section class="slide"><h1>x</h1></section>`, false},
+		{`<section class="slide"><p>data-hidden 只是正文里的字</p></section>`, false},
+	}
+	for _, c := range cases {
+		if got := deckPageHidden(c.html); got != c.want {
+			t.Fatalf("%q: got %v want %v", c.html, got, c.want)
+		}
+	}
+}
+
+// 隐藏页只留在编辑态，导出给别人看时跳过
+func TestExportDeckSkipsHiddenPages(t *testing.T) {
+	s, st := newMCPTestServer(t)
+
+	var deck map[string]string
+	decode(t, callOK(t, s, "deck_create", map[string]any{"name": "隐藏页导出"}), &deck)
+	did := deck["id"]
+
+	callOK(t, s, "deck_slide_write", map[string]any{
+		"id": did, "html": `<section class="slide"><h1>公开页</h1></section>`,
+	})
+	callOK(t, s, "deck_slide_write", map[string]any{
+		"id": did, "html": `<section class="slide" data-hidden="1"><h1>备份页</h1></section>`,
+	})
+	callOK(t, s, "deck_export", map[string]any{"id": did})
+
+	var path string
+	if err := st.DB.QueryRow(`SELECT path FROM files ORDER BY rowid DESC LIMIT 1`).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "备份页") {
+		t.Fatal("hidden page should not be exported")
+	}
+	if !strings.Contains(string(b), "公开页") {
+		t.Fatal("visible page missing from export")
+	}
+}

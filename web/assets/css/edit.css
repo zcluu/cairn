@@ -195,6 +195,12 @@ body.is-edit [hidden] {
   color: var(--faint);
 }
 
+/* 放映时会跳过的页：列表和大纲都压暗，标题后带「已隐藏」 */
+.sl-item.is-hidden .sl-title,
+.ol-item.is-hidden .ol-h {
+  color: var(--faint);
+}
+
 /* 中：画布 --------------------------------------------------------------- */
 .edit-canvas {
   min-width: 0;

@@ -49,6 +49,7 @@
     structLabel: $("[data-struct-label]"),
     structActs: $("[data-struct-acts]"),
     notes: $("[data-notes]"),
+    hide: $('[data-act="hide"]'),
     styles: $("[data-styles]"),
     styleSec: $("[data-style-sec]"),
     preview: $("[data-preview]"),
@@ -136,6 +137,12 @@
   function sectionNotes(html) {
     var el = parseSection(html);
     return el ? el.getAttribute("data-notes") || "" : "";
+  }
+
+  // 隐藏标记直接挂在 section 上，跟讲稿一样不用另存一份状态
+  function slideHidden(html) {
+    var el = parseSection(html);
+    return !!(el && el.getAttribute("data-hidden"));
   }
 
   // 讲稿存在 notes 列里，但编辑器内部统一走 section 的 data-notes 属性，
@@ -250,6 +257,7 @@
 
     els.notes.value = sectionNotes(state.slides[state.cur] || "");
     renderRail();
+    updateHideBtn();
     els.canvas.scrollTop = 0;
   }
 
@@ -400,12 +408,14 @@
     els.count.textContent = state.slides.length;
 
     els.list.innerHTML = state.slides.map(function (html, i) {
+      var hidden = slideHidden(html);
       return '<button type="button" class="sl-item' + (i === state.cur ? " is-on" : "") +
+        (hidden ? " is-hidden" : "") +
         '" data-i="' + i + '" draggable="true">' +
         '<span class="sl-no">' + pad(i + 1) + "</span>" +
         '<span class="sl-main">' +
         '<span class="sl-title">' + esc(slideTitle(html)) + "</span>" +
-        '<span class="sl-tag">' + esc(layoutTag(html)) + "</span>" +
+        '<span class="sl-tag">' + esc(layoutTag(html)) + (hidden ? " · 已隐藏" : "") + "</span>" +
         "</span></button>";
     }).join("");
 
@@ -419,7 +429,7 @@
       var heads = el ? Array.prototype.slice.call(el.querySelectorAll("h1, h2, h3, h4")) : [];
       var notes = el ? el.getAttribute("data-notes") || "" : "";
       var text = el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "";
-
+      var hidden = slideHidden(html);
       var rows = heads.slice(0, 4).map(function (h) {
         var t = String(h.textContent || "").trim();
         if (!t) return "";
@@ -429,10 +439,12 @@
       if (!rows) rows = '<span class="ol-h ol-empty">空白页</span>';
 
       return '<button type="button" class="ol-item' + (i === state.cur ? " is-on" : "") +
+        (hidden ? " is-hidden" : "") +
         '" data-i="' + i + '">' +
         '<span class="ol-no">' + pad(i + 1) + "</span>" +
         '<span class="ol-body">' + rows +
-        '<span class="ol-meta">' + text.length + " 字" + (notes ? " · 有讲稿" : "") + "</span>" +
+        '<span class="ol-meta">' + text.length + " 字" +
+        (notes ? " · 有讲稿" : "") + (hidden ? " · 已隐藏" : "") + "</span>" +
         "</span></button>";
     }).join("");
   }
@@ -443,7 +455,8 @@
 
     var html = state.slides[state.cur] || "";
     item.querySelector(".sl-title").textContent = slideTitle(html);
-    item.querySelector(".sl-tag").textContent = layoutTag(html);
+    item.querySelector(".sl-tag").textContent =
+      layoutTag(html) + (slideHidden(html) ? " · 已隐藏" : "");
   }
 
   function addSlide() {
@@ -474,6 +487,27 @@
     openSlide(Math.min(state.cur, state.slides.length - 1), true);
     markDirty();
     pushHist(true);
+  }
+
+  // 隐藏只影响放映：编辑时照常显示，放映翻页会跳过
+  function toggleHide() {
+    if (!sec) return;
+
+    if (sec.getAttribute("data-hidden")) sec.removeAttribute("data-hidden");
+    else sec.setAttribute("data-hidden", "1");
+
+    sync();
+    markDirty();
+    pushHist(true);
+    renderRail();
+    updateHideBtn();
+  }
+
+  function updateHideBtn() {
+    if (!els.hide) return;
+    var on = !!(sec && sec.getAttribute("data-hidden"));
+    els.hide.textContent = on ? "取消隐藏" : "隐藏本页";
+    els.hide.classList.toggle("is-on", on);
   }
 
   function moveSlide(dir) {
@@ -1464,6 +1498,7 @@
   $('[data-act="up"]').addEventListener("click", function () { moveSlide(-1); });
   $('[data-act="down"]').addEventListener("click", function () { moveSlide(1); });
   $('[data-act="dup"]').addEventListener("click", dupSlide);
+  $('[data-act="hide"]').addEventListener("click", toggleHide);
   $('[data-act="del"]').addEventListener("click", delSlide);
 
   window.addEventListener("keydown", function (e) {

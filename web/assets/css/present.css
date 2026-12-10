@@ -115,6 +115,11 @@ body {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
+/* 隐藏页在总览里压暗，标题后带「· 隐藏」；仍可点进去手动展示 */
+.thumb.is-hidden .thumb-frame {
+  opacity: 0.45;
+}
+
 .thumb:hover .thumb-frame {
   border-color: var(--accent-line);
 }
