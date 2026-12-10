@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -119,6 +120,21 @@ func (s *Store) SaveDeckDoc(id string, in *model.DeckDoc) (int, error) {
 	}
 	defer tx.Rollback()
 
+	// 先把被覆盖的这一版存成快照，改坏了还能退回去。
+	// 空 deck（刚建、还没写页）不算一版，存了也恢复不了。
+	if len(old.Pages) > 0 {
+		snap, _ := json.Marshal(old)
+		if _, err := tx.Exec(`INSERT INTO deck_revs(deck_id,rev,pages,note,snapshot,created_at)
+			VALUES(?,?,?,?,?,?)`, id, old.Rev, len(old.Pages), old.Note, string(snap), now); err != nil {
+			return 0, err
+		}
+		// 只留最近 50 版，别让历史把库撑大
+		if _, err := tx.Exec(`DELETE FROM deck_revs WHERE deck_id=? AND rev <= ?`,
+			id, old.Rev-50); err != nil {
+			return 0, err
+		}
+	}
+
 	if _, err := tx.Exec(`UPDATE decks SET name=?, note=?, styles=?, deck_date=?, pages=?, rev=?,
 		updated_at=? WHERE id=?`,
 		name, strings.TrimSpace(in.Note), styles, in.Date, len(pages), rev, now, id); err != nil {
@@ -190,6 +206,118 @@ func samePages(a, b []model.DeckPage) bool {
 		}
 	}
 	return true
+}
+
+// DeckRev 是历史列表里的一条：只给元信息，正文要点开才读。
+type DeckRev struct {
+	Rev   int    `json:"rev"`
+	Pages int    `json:"pages"`
+	Note  string `json:"note"`
+	At    string `json:"at"`
+}
+
+// DeckRevs 列出一份 deck 存过的旧版本，新的在前。
+func (s *Store) DeckRevs(deckID string) ([]DeckRev, error) {
+	rows, err := s.DB.Query(`SELECT rev,pages,COALESCE(note,''),created_at
+		FROM deck_revs WHERE deck_id=? ORDER BY rev DESC`, deckID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DeckRev{}
+	for rows.Next() {
+		var r DeckRev
+		var at string
+		if err := rows.Scan(&r.Rev, &r.Pages, &r.Note, &at); err != nil {
+			return nil, err
+		}
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			r.At = t.In(CST).Format("2006-01-02 15:04")
+		} else {
+			r.At = at
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DeckRevDoc 读回某一版快照。
+func (s *Store) DeckRevDoc(deckID string, rev int) (*model.DeckDoc, error) {
+	var raw string
+	if err := s.DB.QueryRow(`SELECT snapshot FROM deck_revs WHERE deck_id=? AND rev=?`,
+		deckID, rev).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var d model.DeckDoc
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		return nil, err
+	}
+	d.ID = deckID
+	return &d, nil
+}
+
+// DeckDiff 比较两版：哪些页新增、删除、改写。只报结构，不贴整段 HTML。
+func (s *Store) DeckDiff(deckID string, from, to int) (map[string]any, error) {
+	a, err := s.DeckRevDoc(deckID, from)
+	if err != nil {
+		return nil, fmt.Errorf("没有 v%d：%w", from, err)
+	}
+	var b *model.DeckDoc
+	if to <= 0 {
+		b, err = s.DeckDoc(deckID)
+	} else {
+		b, err = s.DeckRevDoc(deckID, to)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("没有 v%d：%w", to, err)
+	}
+
+	pages := []map[string]any{}
+	n := len(a.Pages)
+	if len(b.Pages) > n {
+		n = len(b.Pages)
+	}
+	changed := 0
+	for i := 0; i < n; i++ {
+		switch {
+		case i >= len(a.Pages):
+			pages = append(pages, map[string]any{"ord": i + 1, "change": "added"})
+			changed++
+		case i >= len(b.Pages):
+			pages = append(pages, map[string]any{"ord": i + 1, "change": "removed"})
+			changed++
+		default:
+			pa, pb := a.Pages[i], b.Pages[i]
+			if pa.HTML != pb.HTML || pa.Notes != pb.Notes {
+				what := []string{}
+				if pa.HTML != pb.HTML {
+					what = append(what, "html")
+				}
+				if pa.Notes != pb.Notes {
+					what = append(what, "notes")
+				}
+				pages = append(pages, map[string]any{
+					"ord": i + 1, "change": "changed", "fields": what,
+					"before": excerptText(pa.HTML, 60), "after": excerptText(pb.HTML, 60),
+				})
+				changed++
+			}
+		}
+	}
+	return map[string]any{
+		"from": from, "to": b.Rev, "pages_before": len(a.Pages), "pages_after": len(b.Pages),
+		"changed": changed, "pages": pages,
+		"name": map[string]string{"before": a.Name, "after": b.Name},
+	}, nil
+}
+
+func excerptText(html string, n int) string {
+	text := strings.NewReplacer("<", " ", ">", " ", "\n", " ", "\t", " ").Replace(html)
+	r := []rune(strings.Join(strings.Fields(text), " "))
+	if len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return string(r)
 }
 
 // ---------------------------------------------------------------- 骨架

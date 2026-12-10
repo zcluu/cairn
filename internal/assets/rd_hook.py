@@ -395,6 +395,64 @@ def resolve(harness, home):
     return Path(spec["dir"]).expanduser() / spec["file"]
 
 
+# ---------------------------------------------------------------- MCP 注册
+
+def mcp_entries(cfgdir):
+    """客户端只配脚本路径；地址和令牌由脚本自己从 hook.json 读。"""
+    py = (sys.executable or "python").replace("\\", "/")
+
+    def entry(name):
+        return {"command": py, "args": [(cfgdir / name).as_posix()]}
+
+    return {
+        "cairn": entry("cairn_mcp.py"),
+        "cairn-key": entry("cairn_key.py"),
+    }
+
+
+def mcp_install(path, cfgdir):
+    if not (cfgdir / "cairn_mcp.py").exists() or not (cfgdir / "cairn_key.py").exists():
+        return 0
+    cfg = load_json(path)
+    servers = cfg.get("mcpServers")
+    if not isinstance(servers, dict):
+        servers = {}
+    added = 0
+    for name, ent in mcp_entries(cfgdir).items():
+        if servers.get(name) == ent:
+            continue
+        servers[name] = ent
+        added += 1
+    cfg["mcpServers"] = servers
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return added
+
+
+def mcp_uninstall(path):
+    if not path.exists():
+        return 0
+    cfg = load_json(path)
+    servers = cfg.get("mcpServers")
+    if not isinstance(servers, dict):
+        return 0
+    removed = 0
+    for name in ("cairn", "cairn-key"):
+        ent = servers.get(name)
+        if not isinstance(ent, dict):
+            continue
+        cmd = " ".join([str(ent.get("command") or "")] + [str(a) for a in ent.get("args") or []])
+        if "cairn_mcp.py" in cmd or "cairn_key.py" in cmd:
+            servers.pop(name, None)
+            removed += 1
+    if servers:
+        cfg["mcpServers"] = servers
+    else:
+        cfg.pop("mcpServers", None)
+    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return removed
+
+
 def main(argv):
     args = list(argv[1:])
     home = None
@@ -436,6 +494,15 @@ def main(argv):
     if action == "install":
         cfgdir = (Path(home).expanduser() if home else Path.home()) / ".cairn"
         cfgdir.mkdir(parents=True, exist_ok=True)
+        # 重装时不要把已有的令牌冲掉：hook.json 现在也存 MCP 的 key
+        try:
+            old = json.loads((cfgdir / "hook.json").read_text(encoding="utf-8"))
+        except Exception:
+            old = {}
+        if not token:
+            token = str(old.get("token") or "")
+        if url == DEFAULT_URL and old.get("url"):
+            url = str(old["url"])
         (cfgdir / "hook.json").write_text(
             json.dumps({"url": url.rstrip("/"), "token": token}, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -449,7 +516,14 @@ def main(argv):
                 continue
             n = toml_install(path, h) if HARNESS[h]["kind"] == "toml" else json_install(path, h)
             print(f"  {h:10} {'新增 %d 条' % n if n else '已装过，跳过'}  {path}")
-        print("\n装好了。新开一个会话就会上报状态。")
+            if HARNESS[h]["kind"] == "json":
+                m = mcp_install(path, cfgdir)
+                if m:
+                    print(f"  {'':10} 顺手注册了 {m} 个 MCP：cairn / cairn-key")
+        print("\n装好了。新开一个会话就会上报状态；MCP 会从 hook.json 读令牌。")
+        if not token:
+            print("提示：hook.json 里 token 还是空的。去网页「设置 → 外观 → 访问令牌」复制一个，"
+                  "\n      或者运行 python ~/.cairn/cairn_key.py set <令牌>")
         return 0
 
     if action == "uninstall":
@@ -461,10 +535,14 @@ def main(argv):
             n = toml_uninstall(path) if HARNESS[h]["kind"] == "toml" else json_uninstall(path)
             total += n
             print(f"  {h:10} 移除 {n} 条  {path}")
+            if HARNESS[h]["kind"] == "json":
+                m = mcp_uninstall(path)
+                if m:
+                    print(f"  {'':10} 移除 {m} 个 MCP")
 
         if "--purge" in args:
             base = (Path(home).expanduser() if home else Path.home()) / ".cairn"
-            for name in ("hook.json", "rd_hook.py"):
+            for name in ("hook.json", "rd_hook.py", "cairn_mcp.py", "cairn_key.py"):
                 f = base / name
                 try:
                     if f.exists():

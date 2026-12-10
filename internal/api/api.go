@@ -1,6 +1,7 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -82,6 +83,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/notify/test", s.handleNotifyTest)
 	mux.HandleFunc("POST /api/settings", s.handleSaveSettings)
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	mux.HandleFunc("POST /api/token/rotate", s.handleTokenRotate)
+	mux.HandleFunc("POST /api/upload/ticket", s.handleUploadTicket)
+	mux.HandleFunc("PUT /api/upload", s.handleTicketUpload)
+	mux.HandleFunc("GET /api/meetings/{id}/archive", s.handlePeriodArchive)
 
 	// 钩子安装器（公开下载，脚本里没有密钥）
 	mux.HandleFunc("GET /install.sh", s.handleAsset)
@@ -89,6 +94,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /uninstall.ps1", s.handleAsset)
 	mux.HandleFunc("GET /uninstall-hooks.sh", s.handleAsset)
 	mux.HandleFunc("GET /rd_hook.py", s.handleAsset)
+	mux.HandleFunc("GET /cairn_mcp.py", s.handleAsset)
+	mux.HandleFunc("GET /cairn_key.py", s.handleAsset)
 	mux.HandleFunc("GET /assets/idle-quotes.txt", s.handleIdleQuotes)
 
 	// MCP：一个 server 管所有工具
@@ -170,6 +177,8 @@ var notFoundScript = strings.Join([]string{
 	"  /uninstall-hooks.sh   Linux / macOS 卸载",
 	"  /uninstall.ps1        Windows 卸载（支持 irm | iex）",
 	"  /rd_hook.py           钩子客户端本体",
+	"  /cairn_mcp.py         MCP 桥（读 ~/.cairn/hook.json 里的令牌）",
+	"  /cairn_key.py         令牌 MCP（检查 / 写入 / 轮换）",
 	"",
 }, "\n")
 
@@ -457,25 +466,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
-	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(header.Filename)), ".")
-	kind := ext
-	if kind == "" {
-		kind = "bin"
-	}
-	dst := filepath.Join(s.st.FilesDir, sha+"."+kind)
-	if err := os.WriteFile(dst, data, 0o644); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
 	mount := r.FormValue("mount")
 	if mount == "" {
 		mount = "未分类"
 	}
-	id, err := s.st.AddFile(fileMeta(header.Filename, kind, mount, r.FormValue("source")),
-		int64(len(data)), sha, dst, r.FormValue("period"))
+	id, err := s.writeUpload(header.Filename, mount, r.FormValue("source"), data)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -483,8 +478,141 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	s.st.AddEvent("file", header.Filename, "上传 "+header.Filename, "我", "")
 	s.st.AddActivity("upload", header.Filename, humanBytes(int64(len(data)))+" · 挂到「"+mount+"」", "Web")
-	s.hub.Broadcast("files")
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+// writeUpload 落盘 + 入库，网页上传、票据上传和 MCP 共用这一套规则。
+func (s *Server) writeUpload(name, mount, source string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
+	kind := ext
+	if kind == "" {
+		kind = "bin"
+	}
+	dst := filepath.Join(s.st.FilesDir, sha+"."+kind)
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return "", err
+	}
+	if mount == "" {
+		mount = "未分类"
+	}
+	id, err := s.st.AddFile(fileMeta(name, kind, mount, source), int64(len(data)), sha, dst, "")
+	if err != nil {
+		return "", err
+	}
+	s.hub.Broadcast("files")
+	return id, nil
+}
+
+// handleUploadTicket 签一张 10 分钟有效的上传票据：模型只把 curl 交给用户，
+// 文件字节不经过模型，大文件也不怕。
+func (s *Server) handleUploadTicket(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name  string `json:"name"`
+		Mount string `json:"mount"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "name 必填")
+		return
+	}
+	mount := strings.TrimSpace(body.Mount)
+	if mount == "" {
+		mount = "未分类"
+	}
+	ticket, exp := s.auth.SignTicket(name, mount, auth.TicketTTL)
+	base := requestBase(r)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"url":        base + "/api/upload?ticket=" + ticket,
+		"expires_at": exp.In(store.CST).Format("2006-01-02 15:04"),
+		"expires_in": int(auth.TicketTTL.Seconds()),
+	})
+}
+
+// handleTicketUpload 接收票据对应的 PUT，原始字节直接落盘。
+func (s *Server) handleTicketUpload(w http.ResponseWriter, r *http.Request) {
+	name, mount, err := s.auth.VerifyTicket(r.URL.Query().Get("ticket"))
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取失败")
+		return
+	}
+	if len(data) == 0 {
+		writeErr(w, http.StatusBadRequest, "请求体为空")
+		return
+	}
+	id, err := s.writeUpload(name, mount, "MCP", data)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.st.AddEvent("file", name, "上传 "+name, "MCP", "")
+	s.st.AddActivity("upload", name, humanBytes(int64(len(data)))+" · 挂到「"+mount+"」", "MCP")
+	writeJSON(w, http.StatusOK, map[string]string{"id": id, "url": "/api/files/" + id})
+}
+
+// handleTokenRotate 换令牌：调用方必须已经用旧令牌通过鉴权。
+func (s *Server) handleTokenRotate(w http.ResponseWriter, r *http.Request) {
+	token, err := s.auth.Rotate()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"token": token,
+		"note":  "旧令牌已失效：浏览器要重新登录，桌面端要重填 token",
+	})
+}
+
+// handlePeriodArchive 把一次组会挂着的材料打成一个 zip。
+func (s *Server) handlePeriodArchive(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	files, err := s.st.FilesByPeriod(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(files) == 0 {
+		writeErr(w, http.StatusNotFound, "这次组会还没有材料")
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="meeting-`+id+`.zip"`)
+	zw := zip.NewWriter(w)
+	seen := map[string]int{}
+	for _, f := range files {
+		_, p, err := s.st.FilePath(f.ID)
+		if err != nil || p == "" {
+			continue
+		}
+		name := f.Name
+		// 同名文件加序号，免得 zip 里互相覆盖
+		if seen[name] > 0 {
+			ext := filepath.Ext(name)
+			name = strings.TrimSuffix(name, ext) + "-" + fmt.Sprint(seen[name]) + ext
+		}
+		seen[f.Name]++
+		fw, err := zw.Create(name)
+		if err != nil {
+			continue
+		}
+		fh, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		io.Copy(fw, fh)
+		fh.Close()
+	}
+	zw.Close()
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
@@ -694,6 +822,8 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	for _, k := range keys {
 		out[k] = s.st.Setting(k, "")
 	}
+	// 令牌本身要能看得到：手机、桌面、MCP 都靠它接入
+	out["token"] = s.auth.Token()
 	writeJSON(w, http.StatusOK, out)
 }
 

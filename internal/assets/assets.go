@@ -6,7 +6,7 @@ import (
 	"embed"
 )
 
-//go:embed install.sh install.ps1 uninstall.ps1 uninstall-hooks.sh rd_hook.py
+//go:embed install.sh install.ps1 uninstall.ps1 uninstall-hooks.sh rd_hook.py cairn_mcp.py cairn_key.py
 var files embed.FS
 
 // Get 读取一个资源，不存在时返回 false。
@@ -24,7 +24,8 @@ func Get(name string) ([]byte, bool) {
 	}
 
 	switch name {
-	case "install.sh", "install.ps1", "uninstall.ps1", "uninstall-hooks.sh", "rd_hook.py":
+	case "install.sh", "install.ps1", "uninstall.ps1", "uninstall-hooks.sh",
+		"rd_hook.py", "cairn_mcp.py", "cairn_key.py":
 		b, err := files.ReadFile(name)
 		if err != nil {
 			return nil, false

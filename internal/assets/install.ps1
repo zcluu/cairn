@@ -39,9 +39,11 @@ if (-not $py) {
 }
 
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-Write-Host "==> downloading rd_hook.py from $Url"
-Invoke-WebRequest -Uri "$Url/rd_hook.py" -OutFile $Target -UseBasicParsing `
-    -Headers @{ "User-Agent" = "Cairn-Hook/1.0" }
+Write-Host "==> downloading scripts from $Url"
+foreach ($n in @("rd_hook.py", "cairn_mcp.py", "cairn_key.py")) {
+    Invoke-WebRequest -Uri "$Url/$n" -OutFile (Join-Path $Dir $n) -UseBasicParsing `
+        -Headers @{ "User-Agent" = "Cairn-Hook/1.0" }
+}
 
 $argv = @($Target, "install", "--url", $Url)
 if ($env:CAIRN_HOME) { $argv += @("--home", $env:CAIRN_HOME) }

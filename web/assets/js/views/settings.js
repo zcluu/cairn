@@ -47,7 +47,15 @@ RD.views.settings.after = function(){
   const hash = location.hash.replace('#', '');
   const tab = ['general','notify','mcp','storage','activity','about'].indexOf(hash) >= 0
     ? hash : (RD.state.setTab || 'general');
-  if (tab !== 'notify') return;
+  if (tab !== 'notify') {
+    if (tab === 'general') {
+      RD.api.req('/api/settings').then(s => {
+        const el = document.getElementById('s-token');
+        if (el) el.value = s.token || '';
+      }).catch(() => {});
+    }
+    return;
+  }
   RD.api.req('/api/settings').then(s => {
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
     set('s-dingtalk', s.dingtalk_webhook);
@@ -109,7 +117,15 @@ function setGeneral(){
       <div class="field">
         <div class="field-label">访问令牌</div>
         <div class="field-ctl">
-          <input class="inp is-mono" value="已配置（见启动日志）" readonly>
+          <input class="inp is-mono" id="s-token" value="加载中…" readonly>
+          <button class="btn is-mini" onclick="copyText(document.getElementById('s-token').value)">复制</button>
+          <button class="btn is-mini" onclick="rotateToken()">换一个</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label">重新登录</div>
+        <div class="field-ctl">
+          <span class="small faint">换令牌后浏览器、桌面端、MCP 都要用新的</span>
           ${RD.api.isDesktop() ? '' : `<button class="btn is-mini" onclick="RD.api.post('/api/logout').then(()=>location.href=RD.href('/login'))">退出登录</button>`}
         </div>
       </div>
@@ -240,11 +256,11 @@ function setMcp(){
     {prefix:'project_',  tools:['project_list']},
     {prefix:'task_',     tools:['task_today','task_list','task_get','task_create','task_update','task_edit','task_note_add','task_notes','task_archive']},
     {prefix:'reminder_', tools:['reminder_create','reminder_list','reminder_cancel']},
-    {prefix:'deck_',     tools:['deck_list','deck_create','deck_read','deck_update','deck_slides','deck_slide_read','deck_slide_write','deck_slide_delete','deck_notes','deck_export','deck_delete']},
-    {prefix:'meeting_',  tools:['meeting_list','meeting_read','meeting_skip','meeting_reschedule','meeting_attach','meeting_files']},
-    {prefix:'file_',     tools:['file_list','file_upload','file_delete']},
+    {prefix:'deck_',     tools:['deck_list','deck_create','deck_read','deck_update','deck_slides','deck_slide_read','deck_slide_write','deck_slide_delete','deck_notes','deck_export','deck_delete','deck_history','deck_diff','deck_restore']},
+    {prefix:'meeting_',  tools:['meeting_list','meeting_read','meeting_skip','meeting_reschedule','meeting_attach','meeting_files','download_period']},
+    {prefix:'file_',     tools:['file_list','file_upload','create_upload','file_delete']},
     {prefix:'agent_',    tools:['agent_status','agent_sessions']},
-    {prefix:'',          tools:['guide','digest','log_append']},
+    {prefix:'',          tools:['guide','digest','log_append','list_items','read_item']},
     {prefix:'旧名',      tools:['task_timeline','deck_write_page','meeting_current']}
   ];
   const total = groups.reduce((n, g) => n + g.tools.length, 0);
@@ -269,7 +285,7 @@ function setMcp(){
       </div>
       <div class="field">
         <div class="field-label">鉴权</div>
-        <div class="field-ctl"><span class="small muted">复用访问令牌，不再单独签发</span></div>
+        <div class="field-ctl"><span class="small muted">Bearer 令牌，脚本从本机 <span class="mono">~/.cairn/hook.json</span> 读，不写进客户端配置</span></div>
       </div>
     </div>
 
@@ -293,13 +309,20 @@ function setMcp(){
 
     <div>
       <div class="set-sec-title">接入片段</div>
+      <div class="small muted" style="margin-bottom:10px">
+        客户端只填脚本路径，令牌留在本机文件里；换令牌不用改配置。
+      </div>
       <div class="panel" style="box-shadow:none">
         <div class="panel-body">
           <pre class="mono" style="margin:0;white-space:pre-wrap;line-height:1.7;color:var(--body)">{
   "mcpServers": {
-    "research": {
-      "url": "${U.esc(endpoint)}",
-      "headers": { "Authorization": "Bearer &lt;token&gt;" }
+    "cairn": {
+      "command": "python",
+      "args": ["&lt;HOME&gt;/.cairn/cairn_mcp.py"]
+    },
+    "cairn-key": {
+      "command": "python",
+      "args": ["&lt;HOME&gt;/.cairn/cairn_key.py"]
     }
   }
 }</pre>
@@ -310,6 +333,15 @@ function setMcp(){
 
 function copyText(text){
   navigator.clipboard.writeText(text).then(() => RD.ui.toast('已复制')).catch(() => RD.ui.toast('复制失败'));
+}
+
+function rotateToken(){
+  if (!confirm('换一个令牌？\n\n旧令牌立刻失效：浏览器要重新登录，桌面端要重填，MCP 要更新 ~/.cairn/hook.json。')) return;
+  RD.api.post('/api/token/rotate').then(res => {
+    const el = document.getElementById('s-token');
+    if (el) el.value = res.token;
+    RD.ui.toast('已换新令牌，旧令牌失效');
+  }).catch(e => RD.ui.toast(e.message));
 }
 
 /* ---------------------------------------------------------------- 存储 */

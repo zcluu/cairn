@@ -93,7 +93,47 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("settings roundtrip failed: %v", settings)
 	}
 
+	// MCP 必须带令牌，但令牌来自本机文件，不写死在客户端配置里
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	req.Header.Set("Content-Type", "application/json")
+	anon, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anon.Body.Close()
+	if anon.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("MCP should need a token, got %d", anon.StatusCode)
+	}
+	_, tools, _ := call(http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	got := len(tools["result"].(map[string]any)["tools"].([]any))
+	if got < 40 {
+		t.Fatalf("only %d MCP tools", got)
+	}
+
+	// 票据上传：字节走 curl，不塞进模型
+	_, ticket, _ := call(http.MethodPost, "/api/upload/ticket", `{"name":"smoke.txt","mount":"冒烟"}`)
+	putURL := ticket["url"].(string)
+	putReq, _ := http.NewRequest(http.MethodPut, putURL, strings.NewReader("hello from ticket"))
+	putResp, err := client.Do(putReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uploaded map[string]any
+	json.NewDecoder(putResp.Body).Decode(&uploaded)
+	putResp.Body.Close()
+	if putResp.StatusCode != 200 || uploaded["id"] == nil {
+		t.Fatalf("ticket upload: %d %v", putResp.StatusCode, uploaded)
+	}
+
+	_, settings2, _ := call(http.MethodGet, "/api/settings", "")
+	if len(settings2["token"].(string)) != 32 {
+		t.Fatalf("settings should expose the token: %v", settings2)
+	}
+
 	for _, c := range []struct{ path, want string }{
+		{"/cairn_mcp.py", "hook.json"},
+		{"/cairn_key.py", "key_rotate"},
 		{"/rd_hook.py", "def device_name"},
 		{"/rear.html", "provider_devices"},
 		{"/assets/js/views/settings.js", "s-smtp-pass"},

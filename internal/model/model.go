@@ -87,6 +87,7 @@ type Session struct {
 }
 
 type Event struct {
+	ID   int64  `json:"id,omitempty"`
 	T    string `json:"t"`
 	Text string `json:"text"`
 	Cls  string `json:"cls"`

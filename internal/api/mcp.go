@@ -1,19 +1,18 @@
 package api
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"researchd/internal/auth"
 	"researchd/internal/digest"
 	"researchd/internal/model"
 	"researchd/internal/store"
@@ -104,7 +103,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			resp.Error = &rpcError{Code: -32602, Message: "invalid params"}
 			break
 		}
-		text, isErr := s.callTool(p.Name, p.Arguments)
+		text, isErr := s.callTool(p.Name, p.Arguments, requestBase(r))
 		resp.Result = map[string]any{
 			"content": []map[string]string{{"type": "text", "text": text}},
 			"isError": isErr,
@@ -226,6 +225,15 @@ func mcpTools() []map[string]any {
 			"id": str("deck id"),
 		}, "id"),
 		tool("deck_delete", "删除整份 deck（含所有页）", map[string]any{"id": str("deck id")}, "id"),
+		tool("deck_history", "看一份 deck 存过的历史版本（新的在前，最多留 50 版）", map[string]any{
+			"id": str("deck id"),
+		}, "id"),
+		tool("deck_diff", "比较两个版本：哪些页新增、删除、改写；to 留空表示和当前版本比", map[string]any{
+			"id": str("deck id"), "from": num("旧版本号"), "to": num("新版本号，留空为当前"),
+		}, "id", "from"),
+		tool("deck_restore", "把某一版恢复成最新版：会生成一个新版本，历史不丢", map[string]any{
+			"id": str("deck id"), "rev": num("要恢复的版本号"),
+		}, "id", "rev"),
 
 		// ---------------------------------------------------------- 组会
 		tool("meeting_list", "列出组会时段", map[string]any{}),
@@ -243,13 +251,27 @@ func mcpTools() []map[string]any {
 		tool("meeting_files", "列出某次组会挂着的材料", map[string]any{
 			"id": str("组会 id"),
 		}, "id"),
+		tool("download_period", "把一次组会挂着的材料打包成一个 zip 下载地址", map[string]any{
+			"id": str("组会 id"),
+		}, "id"),
 
 		// ---------------------------------------------------------- 文件
+		tool("list_items", "统一列出 deck / 日志 / 文件，带 id、标题、时间和访问地址；可按关键词过滤", map[string]any{
+			"kind":  str("deck / log / file，留空为全部"),
+			"query": str("按标题、备注模糊搜索"),
+			"limit": num("每类最多返回多少条，默认 30，最大 100"),
+		}),
+		tool("read_item", "按 id 读任意一条资料：deck 给整份 HTML，日志给正文，文件给元信息和下载地址", map[string]any{
+			"id": str("资料 id；也接受日志的数字 id"),
+		}, "id"),
 		tool("file_list", "列出文件库", map[string]any{}),
-		tool("file_upload", "上传一个文件（base64）", map[string]any{
+		tool("file_upload", "上传一个小文件（base64，最大 64MB）", map[string]any{
 			"name": str("文件名，带扩展名"), "content_base64": str("文件内容的 base64"),
 			"mount": str("挂到哪个分类，默认未分类"),
 		}, "name", "content_base64"),
+		tool("create_upload", "生成一条 10 分钟有效的上传命令，适合大文件：字节不经过模型，传完直接给文件 id", map[string]any{
+			"name": str("文件名，带扩展名"), "mount": str("挂到哪个分类，默认未分类"),
+		}, "name"),
 		tool("file_delete", "从文件库删除一个文件", map[string]any{"id": str("文件 id")}, "id"),
 
 		// ---------------------------------------------------------- Agent / 摘要
@@ -289,7 +311,7 @@ func (a args) bool(k string) bool {
 	return false
 }
 
-func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
+func (s *Server) callTool(name string, raw json.RawMessage, base string) (string, bool) {
 	var a args
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &a)
@@ -729,6 +751,54 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
 		s.hub.Broadcast("decks")
 		return ok(map[string]string{"ok": "true"})
 
+	case "deck_history":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		doc, err := s.st.DeckDoc(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		revs, err := s.st.DeckRevs(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(map[string]any{"id": id, "current_rev": doc.Rev, "revs": revs})
+
+	case "deck_diff":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		from := a.num("from", 0)
+		if from <= 0 {
+			return fail("from 必填，是旧版本号")
+		}
+		diff, err := s.st.DeckDiff(id, from, a.num("to", 0))
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(diff)
+
+	case "deck_restore":
+		id, rev := a.str("id"), a.num("rev", 0)
+		if id == "" || rev <= 0 {
+			return fail("id 和 rev 必填")
+		}
+		snap, err := s.st.DeckRevDoc(id, rev)
+		if err != nil {
+			return fail(fmt.Sprintf("没有 v%d：%v", rev, err))
+		}
+		newRev, err := s.st.SaveDeckDoc(id, snap)
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.st.AddEvent("deck", s.st.DeckName(id), fmt.Sprintf("恢复到 v%d（现在是 v%d）", rev, newRev), "MCP", "is-done")
+		s.st.AddActivity("deck", s.st.DeckName(id), fmt.Sprintf("恢复 v%d → v%d", rev, newRev), "MCP")
+		s.hub.Broadcast("decks")
+		return ok(map[string]any{"ok": true, "from": rev, "rev": newRev})
+
 	// -------------------------------------------------------------- 组会
 	case "meeting_list":
 		list, err := s.st.Meetings()
@@ -833,6 +903,117 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
 		}
 		return ok(list)
 
+	case "download_period":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		list, err := s.st.FilesByPeriod(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if len(list) == 0 {
+			return fail("这次组会还没有材料")
+		}
+		return fmt.Sprintf("材料：%d 个\n下载地址：%s/api/meetings/%s/archive", len(list), base, id), false
+
+	case "list_items":
+		kind := a.str("kind")
+		query := strings.ToLower(a.str("query"))
+		limit := a.num("limit", 30)
+		if limit <= 0 {
+			limit = 30
+		}
+		if limit > 100 {
+			limit = 100
+		}
+		match := func(parts ...string) bool {
+			if query == "" {
+				return true
+			}
+			return strings.Contains(strings.ToLower(strings.Join(parts, " ")), query)
+		}
+		out := []map[string]any{}
+		if kind == "" || kind == "deck" {
+			decks, err := s.st.Decks()
+			if err != nil {
+				return fail(err.Error())
+			}
+			for _, d := range decks {
+				if len(out) >= limit || !match(d.Name, d.Note) {
+					continue
+				}
+				out = append(out, map[string]any{
+					"kind": "deck", "id": d.ID, "title": d.Name, "date": d.Date,
+					"note": d.Note, "pages": d.Pages, "rev": d.Rev,
+				})
+			}
+		}
+		if kind == "" || kind == "file" {
+			files, err := s.st.Files()
+			if err != nil {
+				return fail(err.Error())
+			}
+			for _, f := range files {
+				if len(out) >= limit || !match(f.Name, f.Mount) {
+					continue
+				}
+				out = append(out, map[string]any{
+					"kind": "file", "id": f.ID, "title": f.Name, "date": f.Date,
+					"note": f.Mount, "size": f.Size, "url": f.URL,
+				})
+			}
+		}
+		if kind == "" || kind == "log" {
+			events, err := s.st.Events(limit * 2)
+			if err != nil {
+				return fail(err.Error())
+			}
+			for _, e := range events {
+				if len(out) >= limit || !match(e.Text) {
+					continue
+				}
+				out = append(out, map[string]any{
+					"kind": "log", "id": e.ID, "title": e.Text, "date": e.T, "note": e.Cls,
+				})
+			}
+		}
+		return ok(out)
+
+	case "read_item":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		switch {
+		case strings.HasPrefix(id, "d_"):
+			doc, err := s.st.DeckDoc(id)
+			if err != nil {
+				return fail(err.Error())
+			}
+			return ok(map[string]any{"kind": "deck", "doc": doc})
+		case strings.HasPrefix(id, "f_"):
+			files, err := s.st.Files()
+			if err != nil {
+				return fail(err.Error())
+			}
+			for _, f := range files {
+				if f.ID == id {
+					return ok(map[string]any{"kind": "file", "file": f})
+				}
+			}
+			return fail("没有这个文件：" + id)
+		}
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return fail("id 认不出来：deck 是 d_ 开头，文件是 f_ 开头，日志是数字")
+		}
+		e, err := s.st.EventByID(n)
+		if err != nil {
+			return fail("没有这条日志：" + id)
+		}
+		return ok(map[string]any{"kind": "log", "event": e})
+
 	case "file_list":
 		list, err := s.st.Files()
 		if err != nil {
@@ -860,6 +1041,21 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, bool) {
 			return fail(err.Error())
 		}
 		return ok(map[string]string{"id": id})
+
+	case "create_upload":
+		name := a.str("name")
+		if name == "" {
+			return fail("name 必填")
+		}
+		mount := a.str("mount")
+		if mount == "" {
+			mount = "未分类"
+		}
+		ticket, exp := s.auth.SignTicket(name, mount, auth.TicketTTL)
+		link := base + "/api/upload?ticket=" + ticket
+		return fmt.Sprintf("上传地址（10 分钟内有效，到期 %s）：\n%s\n\n在 shell 里执行，字节不经过模型：\n"+
+			"curl -X PUT --data-binary @\"<本地文件路径>\" \"%s\"\n\n返回里带文件 id 和下载地址。",
+			exp.In(store.CST).Format("2006-01-02 15:04"), link, link), false
 
 	case "file_delete":
 		id := a.str("id")
@@ -959,26 +1155,7 @@ func (s *Server) exportDeck(id string) (string, bool) {
 
 // saveFile 与上传接口共用一套落盘规则。
 func (s *Server) saveFile(name, mount string, data []byte) (string, error) {
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
-	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
-	kind := ext
-	if kind == "" {
-		kind = "bin"
-	}
-	dst := filepath.Join(s.st.FilesDir, sha+"."+kind)
-	if err := os.WriteFile(dst, data, 0o644); err != nil {
-		return "", err
-	}
-	if mount == "" {
-		mount = "未分类"
-	}
-	id, err := s.st.AddFile(fileMeta(name, kind, mount, "MCP"), int64(len(data)), sha, dst, "")
-	if err != nil {
-		return "", err
-	}
-	s.hub.Broadcast("files")
-	return id, nil
+	return s.writeUpload(name, mount, "MCP", data)
 }
 
 func excerpt(html string, n int) string {

@@ -41,8 +41,10 @@ fi
 
 DIR="$BASE_DIR/.cairn"
 mkdir -p "$DIR"
-echo "==> 从 $BASE 下载 rd_hook.py"
-curl -fsSL "$BASE/rd_hook.py" -o "$DIR/rd_hook.py"
+echo "==> 从 $BASE 下载脚本"
+for n in rd_hook.py cairn_mcp.py cairn_key.py; do
+  curl -fsSL "$BASE/$n" -o "$DIR/$n"
+done
 
 ARGS=(install --url "$BASE")
 [ -n "$HARNESS" ] && ARGS+=(--harness "$HARNESS")

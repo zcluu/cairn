@@ -354,7 +354,7 @@ func (s *Store) Sessions() ([]model.Session, error) {
 }
 
 func (s *Store) Events(limit int) ([]model.Event, error) {
-	rows, err := s.DB.Query(`SELECT text,cls,created_at FROM events ORDER BY created_at DESC LIMIT ?`, limit)
+	rows, err := s.DB.Query(`SELECT id,text,cls,created_at FROM events ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -363,13 +363,25 @@ func (s *Store) Events(limit int) ([]model.Event, error) {
 	for rows.Next() {
 		var e model.Event
 		var at string
-		if err := rows.Scan(&e.Text, &e.Cls, &at); err != nil {
+		if err := rows.Scan(&e.ID, &e.Text, &e.Cls, &at); err != nil {
 			return nil, err
 		}
 		e.T = relTimeSec(at)
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// EventByID 读一条活动日志，read_item 用。
+func (s *Store) EventByID(id int64) (*model.Event, error) {
+	var e model.Event
+	var at string
+	if err := s.DB.QueryRow(`SELECT id,text,cls,created_at FROM events WHERE id=?`, id).
+		Scan(&e.ID, &e.Text, &e.Cls, &at); err != nil {
+		return nil, err
+	}
+	e.T = relTimeSec(at)
+	return &e, nil
 }
 
 func (s *Store) Files() ([]model.File, error) {
