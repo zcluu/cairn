@@ -165,6 +165,7 @@ func TestSmoke(t *testing.T) {
 		{"/desktop/settings.js", "overlay_idle_minutes"},
 		{"/assets/css/views.css", "手机适配"},
 		{"/assets/css/edit.css", "max-width: 640px"},
+		{"/assets/css/deck.css", ".box > :first-child"},
 	} {
 		code, _, raw := call(http.MethodGet, c.path, "")
 		if code != 200 || !strings.Contains(raw, c.want) {

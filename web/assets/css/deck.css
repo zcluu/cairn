@@ -401,6 +401,11 @@ img {
   background: var(--surface);
 }
 
+/* 和 .card 一致：块内首个标题吃掉上边距，避免 h3 在 box 里上 20 / 下 6 不对称 */
+.box > :first-child {
+  margin-top: 0;
+}
+
 .box > :last-child {
   margin-bottom: 0;
 }
