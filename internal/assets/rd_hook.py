@@ -84,6 +84,8 @@ PERMISSION_HINT = re.compile(
 
 TOML_BEGIN = "# >>> cairn hooks >>>"
 TOML_END = "# <<< cairn hooks <<<"
+MCP_TOML_BEGIN = "# >>> cairn mcp >>>"
+MCP_TOML_END = "# <<< cairn mcp <<<"
 
 
 # ---------------------------------------------------------------- 钩子端
@@ -417,13 +419,46 @@ def mcp_config_path(harness, home=None):
         return base / ".codebuddy" / ".mcp.json"
     if harness == "claude":
         return base / ".claude.json"
+    if harness == "codex":
+        return base / ".codex" / "config.toml"
     return None
+
+
+def toml_str(value):
+    """Codex 的 config.toml 用字面量字符串，路径里的反斜杠不能转义。"""
+    s = str(value)
+    if "'" not in s:
+        return "'" + s + "'"
+    bs = chr(92)
+    return '"' + s.replace(bs, bs + bs).replace('"', bs + '"') + '"'
 
 
 def mcp_install(cfgdir, harness, home=None):
     path = mcp_config_path(harness, home)
     if path is None or not (cfgdir / "cairn_mcp.py").exists() or not (cfgdir / "cairn_key.py").exists():
         return 0
+
+    if path.suffix == ".toml":
+        # Codex：独立一段，卸载时整块摘掉，不碰你原有的 mcp_servers
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        if MCP_TOML_BEGIN in text:
+            return 0
+        py = (sys.executable or "python").replace(chr(92), "/")
+        lines = [MCP_TOML_BEGIN]
+        for name, script in (("cairn", "cairn_mcp.py"), ("cairn-key", "cairn_key.py")):
+            lines += [
+                "[mcp_servers." + name + "]",
+                "command = " + toml_str(py),
+                "args = [" + toml_str((cfgdir / script).as_posix()) + "]",
+                "",
+            ]
+        lines.append(MCP_TOML_END)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if text and not text.endswith("\n"):
+            text += "\n"
+        path.write_text(text + "\n" + "\n".join(lines) + "\n", encoding="utf-8")
+        return 2
+
     cfg = load_json(path)
     servers = cfg.get("mcpServers")
     if not isinstance(servers, dict):
@@ -444,6 +479,16 @@ def mcp_uninstall(harness, home=None):
     path = mcp_config_path(harness, home)
     if path is None or not path.exists():
         return 0
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        if MCP_TOML_BEGIN not in text:
+            return 0
+        pattern = re.compile(re.escape(MCP_TOML_BEGIN) + r".*?" + re.escape(MCP_TOML_END) + r"\n?", re.S)
+        new, n = pattern.subn("", text)
+        if n:
+            path.write_text(new, encoding="utf-8")
+        return n * 2
+
     cfg = load_json(path)
     servers = cfg.get("mcpServers")
     if not isinstance(servers, dict):
@@ -528,7 +573,7 @@ def main(argv):
                 continue
             n = toml_install(path, h) if HARNESS[h]["kind"] == "toml" else json_install(path, h)
             print(f"  {h:10} {'新增 %d 条' % n if n else '已装过，跳过'}  {path}")
-            if HARNESS[h]["kind"] == "json":
+            if h in ("codebuddy", "claude", "codex"):
                 m = mcp_install(cfgdir, h, home)
                 if m:
                     print(f"  {'':10} 顺手注册了 {m} 个 MCP：cairn / cairn-key")
@@ -547,7 +592,7 @@ def main(argv):
             n = toml_uninstall(path) if HARNESS[h]["kind"] == "toml" else json_uninstall(path)
             total += n
             print(f"  {h:10} 移除 {n} 条  {path}")
-            if HARNESS[h]["kind"] == "json":
+            if h in ("codebuddy", "claude", "codex"):
                 m = mcp_uninstall(h, home)
                 if m:
                     print(f"  {'':10} 移除 {m} 个 MCP")

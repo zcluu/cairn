@@ -135,6 +135,7 @@ func TestSmoke(t *testing.T) {
 		{"/cairn_mcp.py", "hook.json"},
 		{"/cairn_key.py", "key_rotate"},
 		{"/rd_hook.py", ".mcp.json"},
+		{"/rd_hook.py", "[mcp_servers."},
 		{"/rd_hook.py", "def device_name"},
 		{"/rear.html", "provider_devices"},
 		{"/assets/js/views/settings.js", "s-smtp-pass"},

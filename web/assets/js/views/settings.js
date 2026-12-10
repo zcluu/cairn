@@ -312,6 +312,7 @@ function setMcp(){
       <div class="small muted" style="margin-bottom:10px">
         客户端只填脚本路径，令牌留在本机 ~/.cairn/hook.json，换令牌不用改配置。<br>
         CodeBuddy 写进 <span class="mono">~/.codebuddy/.mcp.json</span>（不是 settings.json），
+        Codex 写进 <span class="mono">~/.codex/config.toml</span> 的 <span class="mono">[mcp_servers.*]</span>，
         或者用 <span class="mono">codebuddy mcp add --scope user</span>。
       </div>
       <div class="panel" style="box-shadow:none">
