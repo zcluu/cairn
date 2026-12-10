@@ -58,7 +58,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/digest", s.handleDigest)
 	mux.HandleFunc("GET /api/digest.md", s.handleDigestMarkdown)
 	mux.HandleFunc("GET /api/activity", s.handleActivity)
-	mux.HandleFunc("GET /api/events/stream", s.handleStream)
+        mux.HandleFunc("GET /api/events/stream", s.handleStream)
+
+        // 人工日志（独立于 events，可挂组会）
+        mux.HandleFunc("GET /api/notes", s.handleNotes)
+        mux.HandleFunc("POST /api/notes", s.handleCreateNote)
+        mux.HandleFunc("PUT /api/notes/{id}", s.handleUpdateNote)
+        mux.HandleFunc("DELETE /api/notes/{id}", s.handleDeleteNote)
 
 	// 写
 	mux.HandleFunc("POST /api/tasks", s.handleCreateTask)
@@ -767,37 +773,14 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.st.AddEvent("agent", body.Name, agentText(body.State, body.Name), body.Tool, agentCls(body.State))
+	// Agent 调度只用于展示「谁在工作」，写进 sessions 由 agent 页呈现。
+	// 不写 events：调度心跳不是事件，避免和人工/组会日志混在一条流里。
 	s.hub.Broadcast("agent")
 
 	if body.State == "done" || body.State == "err" {
 		go s.notifier.NotifyAgentEvent(body.State, body.Name)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func agentText(state, name string) string {
-	switch state {
-	case "done":
-		return name + " 已完成"
-	case "err":
-		return name + " 出错"
-	case "wait":
-		return name + " 等待确认"
-	default:
-		return name + " 开始工作"
-	}
-}
-
-func agentCls(state string) string {
-	switch state {
-	case "done":
-		return "is-done"
-	case "err", "wait":
-		return "is-warn"
-	default:
-		return ""
-	}
 }
 
 func (s *Server) handleToggleRule(w http.ResponseWriter, r *http.Request) {
@@ -815,9 +798,81 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (s *Server) handleNotes(w http.ResponseWriter, r *http.Request) {
+	periodID := r.URL.Query().Get("period")
+	list, err := s.st.Notes(periodID, 500)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleCreateNote(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title    string `json:"title"`
+		Content  string `json:"content"`
+		PeriodID string `json:"period_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if strings.TrimSpace(body.Content) == "" {
+		writeErr(w, http.StatusBadRequest, "日志内容不能为空")
+		return
+	}
+	id, err := s.st.AddNote(body.PeriodID, body.Title, body.Content)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.st.AddActivity("edit", "日志", body.Title, "Web")
+	s.hub.Broadcast("notes")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+func (s *Server) handleUpdateNote(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "日志 id 错误")
+		return
+	}
+	var body struct {
+		Title    string `json:"title"`
+		Content  string `json:"content"`
+		PeriodID string `json:"period_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if err := s.st.UpdateNote(id, body.PeriodID, body.Title, body.Content); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.hub.Broadcast("notes")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "日志 id 错误")
+		return
+	}
+	if err := s.st.DeleteNote(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.hub.Broadcast("notes")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	keys := []string{"dingtalk_webhook", "dingtalk_secret", "smtp_host", "smtp_port",
-		"smtp_user", "smtp_pass", "smtp_to", "storage_dir", "public_url"}
+		"smtp_user", "smtp_pass", "smtp_to", "storage_dir", "public_url",
+		"meeting_days", "meeting_hour"}
 	out := map[string]string{}
 	for _, k := range keys {
 		out[k] = s.st.Setting(k, "")
@@ -837,6 +892,14 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		"dingtalk_webhook": true, "dingtalk_secret": true,
 		"smtp_host": true, "smtp_port": true, "smtp_user": true,
 		"smtp_pass": true, "smtp_to": true, "public_url": true,
+		"meeting_days": true, "meeting_hour": true,
+	}
+	meetingChanged := false
+	if _, ok := body["meeting_days"]; ok {
+		meetingChanged = true
+	}
+	if _, ok := body["meeting_hour"]; ok {
+		meetingChanged = true
 	}
 	for k, v := range body {
 		if !allowed[k] {
@@ -847,7 +910,14 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.st.AddActivity("edit", "设置", "更新推送配置", "Web")
+	if meetingChanged {
+		if err := s.st.EnsurePeriods(); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.hub.Broadcast("meetings")
+	}
+	s.st.AddActivity("edit", "设置", "更新配置", "Web")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

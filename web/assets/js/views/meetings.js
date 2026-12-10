@@ -79,7 +79,14 @@ RD.views.meetings = function(){
                 <span>${U.esc(i.split(' ').slice(1).join(' '))}</span>
               </div>`).join('') || '<div class="faint small">还没有归档材料</div>'}
           </div>
-          <button class="btn" style="width:100%;margin-top:14px" onclick="RD.ui.pickFile()">上传资料</button>
+          <div class="note-inline-title">本次日志</div>
+          <div class="note-inline-list">
+            ${(D.NOTES||[]).filter(n => n.period_id === next.id).map(n =>
+              `<div class="note-inline"><b>${U.esc(n.title||'日志')}</b><span>${U.esc((n.content||'').slice(0,120))}</span></div>`
+            ).join('') || '<div class="faint small">这次还没记日志</div>'}
+          </div>
+          <button class="btn" style="width:100%;margin-top:14px" onclick="noteEditorFor('${next.id}')">＋ 记本次日志</button>
+          <button class="btn is-ghost" style="width:100%;margin-top:6px" onclick="RD.ui.pickFile()">上传资料</button>
           <button class="btn is-ghost" style="width:100%;margin-top:6px" onclick="RD.ui.digest('meeting')">生成本次摘要</button>
           ` : '<div class="empty">没有安排组会</div>'}
         </div>
@@ -96,9 +103,11 @@ RD.views.meetings = function(){
           ${D.MEETINGS.map(m => `
             <div class="period-row ${m.state === 'upcoming' ? 'is-current' : ''}">
               <div class="pr-when"><b>${U.esc(m.label)}</b>${m.date}</div>
-              <div class="pr-items">${m.items.map(i => `<span class="chip is-line">${U.esc(i)}</span>`).join('') || '<span class="faint small">无材料</span>'}</div>
+              <div class="pr-items">${m.items.map(i => `<span class="chip is-line">${U.esc(i)}</span>`).join('') || '<span class="faint small">无材料</span>'}
+                ${((D.NOTES||[]).filter(n => n.period_id === m.id).length) ? `<span class="chip">日志 ${(D.NOTES||[]).filter(n => n.period_id === m.id).length}</span>` : ''}</div>
               <div class="pr-stat">
                 ${m.state === 'upcoming' ? '<span class="badge is-amber">进行中</span>' : '<span class="badge">已归档</span>'}
+                <button class="btn is-mini is-ghost" onclick="noteEditorFor('${m.id}')">记日志</button>
                 <a class="btn is-mini is-ghost" href="/decks">打开</a>
               </div>
             </div>`).join('') || '<div class="empty">还没有组会记录</div>'}

@@ -52,6 +52,13 @@ RD.views.settings.after = function(){
       RD.api.req('/api/settings').then(s => {
         const el = document.getElementById('s-token');
         if (el) el.value = s.token || '';
+        const days = (s.meeting_days || '1,4').split(',').map(x => x.trim());
+        ['1','2','3','4','5','6','0'].forEach(d => {
+          const box = document.getElementById('s-day-' + d);
+          if (box) box.checked = days.indexOf(d) >= 0;
+        });
+        const h = document.getElementById('s-meeting-hour');
+        if (h) h.value = s.meeting_hour || '14:00';
       }).catch(() => {});
     }
     return;
@@ -108,6 +115,28 @@ function setGeneral(){
           <select class="inp" style="max-width:220px" onchange="RD.util.setProject(this.value);RD.refresh()">
             ${D.PROJECTS.map(p => `<option value="${p.id}" ${p.id === RD.state.proj ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('')}
           </select>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="set-sec-title">组会安排</div>
+      <div class="small muted" style="margin-bottom:10px">
+        定好每周哪几天开会，系统会自动补出未来的组会时段。做 PPT 时可以说「用某次组会的资料」。
+      </div>
+      <div class="field">
+        <div class="field-label">开会日</div>
+        <div class="field-ctl" style="flex-wrap:wrap;gap:10px">
+          ${[['1','一'],['2','二'],['3','三'],['4','四'],['5','五'],['6','六'],['0','日']].map(([d,label]) =>
+            `<label style="display:flex;align-items:center;gap:4px;font-size:12.5px">
+              <input type="checkbox" id="s-day-${d}" ${d==='1'||d==='4'?'checked':''}> 周${label}</label>`).join('')}
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-label">开会时间</div>
+        <div class="field-ctl">
+          <input class="inp is-mono" id="s-meeting-hour" value="14:00" style="max-width:100px" placeholder="14:00">
+          <button class="btn is-mini is-primary" onclick="saveMeeting()">保存组会安排</button>
         </div>
       </div>
     </div>
@@ -241,6 +270,20 @@ function saveChannels(){
   }).then(() => RD.ui.toast('已保存')).catch(e => RD.ui.toast(e.message));
 }
 
+function saveMeeting(){
+  const days = ['1','2','3','4','5','6','0'].filter(d => {
+    const el = document.getElementById('s-day-' + d);
+    return el && el.checked;
+  });
+  if (!days.length) return RD.ui.toast('至少选一个开会日');
+  const h = document.getElementById('s-meeting-hour');
+  const hour = h ? h.value.trim() : '14:00';
+  if (!/^\d{1,2}:\d{2}$/.test(hour)) return RD.ui.toast('时间格式应为 14:00');
+  RD.api.saveSettings({meeting_days: days.join(','), meeting_hour: hour})
+    .then(() => RD.ui.toast('已保存，未来的组会时段已更新'))
+    .catch(e => RD.ui.toast(e.message));
+}
+
 function testNotify(){
   RD.api.testNotify().then(res => {
     if (res['提示']) return RD.ui.toast(res['提示']);
@@ -253,15 +296,17 @@ function testNotify(){
 function setMcp(){
   const U = RD.util;
   const groups = [
+    {prefix:'sys_',      tools:['sys_guide','sys_digest']},
     {prefix:'project_',  tools:['project_list']},
     {prefix:'task_',     tools:['task_today','task_list','task_get','task_create','task_update','task_edit','task_note_add','task_notes','task_archive']},
     {prefix:'reminder_', tools:['reminder_create','reminder_list','reminder_cancel']},
     {prefix:'deck_',     tools:['deck_list','deck_create','deck_read','deck_update','deck_slides','deck_slide_read','deck_slide_write','deck_slide_delete','deck_notes','deck_export','deck_delete','deck_history','deck_diff','deck_restore']},
-    {prefix:'meeting_',  tools:['meeting_list','meeting_read','meeting_skip','meeting_reschedule','meeting_attach','meeting_files','download_period']},
-    {prefix:'file_',     tools:['file_list','file_upload','create_upload','file_delete']},
+    {prefix:'meeting_',  tools:['meeting_list','meeting_read','meeting_skip','meeting_reschedule','meeting_attach','meeting_files','meeting_archive','meeting_materials']},
+    {prefix:'note_',     tools:['note_append','note_list','note_read','note_update','note_delete']},
+    {prefix:'lib_',      tools:['lib_list','lib_read']},
+    {prefix:'file_',     tools:['file_list','file_upload','file_upload_ticket','file_delete']},
     {prefix:'agent_',    tools:['agent_status','agent_sessions']},
-    {prefix:'',          tools:['guide','digest','log_append','list_items','read_item']},
-    {prefix:'旧名',      tools:['task_timeline','deck_write_page','meeting_current']}
+    {prefix:'旧名(兼容)', tools:['guide','digest','log_append','download_period','list_items','read_item','create_upload','task_timeline','deck_write_page','meeting_current']}
   ];
   const total = groups.reduce((n, g) => n + g.tools.length, 0);
   const endpoint = (RD.api.info().base || location.origin) + '/mcp';

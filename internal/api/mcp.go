@@ -18,18 +18,21 @@ import (
 	"researchd/internal/store"
 )
 
-// MCP 只用一个 server，工具按前缀分组：project_ / task_ / reminder_ /
-// deck_ / meeting_ / file_ / agent_ / digest。
+// MCP 只用一个 server，工具统一按「类别_动作」命名：
+// sys_ / project_ / task_ / reminder_ / deck_ / meeting_ / note_ / lib_ / file_ / agent_。
 
-const mcpGuide = `这是 Cairn，个人科研工作台。工具按前缀分组：
-- project_ 课题；task_ 任务与进展；reminder_ 定时提醒
-- deck_ 演示文稿（一页一段 HTML）；meeting_ 组会时段
-- file_ 文件库；agent_ Agent 会话；digest 摘要
+const mcpGuide = `这是 Cairn，个人科研工作台。工具统一按「类别_动作」命名，看名字就知道归属：
+- sys_ 引导与摘要；project_ 课题；task_ 任务与进展；reminder_ 定时提醒
+- deck_ 演示文稿（一页一段 HTML）；meeting_ 组会时段与材料
+- note_ 人工日志/组会记录（有正文、可挂组会）；lib_ 统一资料检索
+- file_ 文件库；agent_ Agent 会话（只看谁在工作，不记调度流水）
 
 常用流程：
 - 用户口述一件事 → task_create（有明确时间点用 reminder_create）
 - 汇报进展 → task_note_add，不要改状态
 - 开始做 / 做完了 → task_update(status=doing/done)
+- 记组会日志 → note_append（可传 period_id 挂到某次组会），再用 note_list 看
+- 某时段全部资料 → meeting_materials，做 PPT 前先看这段时间有什么
 - 写汇报 → deck_create 建，再 deck_slide_write 逐页写，最后 deck_export
 - 不知道 id 就先 list，不要臆造。
 时间一律按北京时间；日期 YYYY-MM-DD，提醒时刻 YYYY-MM-DD HH:MM。`
@@ -134,7 +137,7 @@ func mcpTools() []map[string]any {
 	}
 
 	return []map[string]any{
-		tool("guide", "说明这套工具怎么配合使用，新会话先看一次", map[string]any{}),
+		tool("sys_guide", "说明这套工具怎么配合使用，新会话先看一次", map[string]any{}),
 
 		// ---------------------------------------------------------- 课题
 		tool("project_list", "列出所有课题", map[string]any{}),
@@ -173,7 +176,6 @@ func mcpTools() []map[string]any {
 			"id": str("任务 id"), "content": str("进展内容，写清楚做到哪一步"),
 		}, "id", "content"),
 		tool("task_notes", "读取任务的进展时间线", map[string]any{"id": str("任务 id")}, "id"),
-		tool("task_timeline", "（旧名）等同 task_notes", map[string]any{"id": str("任务 id")}, "id"),
 		tool("task_archive", "归档任务（可在网页归档视图恢复）", map[string]any{
 			"id": str("任务 id"), "restore": boolean("传 true 表示恢复"),
 		}, "id"),
@@ -217,9 +219,6 @@ func mcpTools() []map[string]any {
 		tool("deck_slide_delete", "删除某一页", map[string]any{
 			"id": str("deck id"), "ord": num("页码，从 1 开始"),
 		}, "id", "ord"),
-		tool("deck_write_page", "（旧名）给 deck 追加一页，等同 deck_slide_write", map[string]any{
-			"id": str("deck id"), "html": str("页面 HTML"), "notes": str("讲稿"),
-		}, "id", "html"),
 		tool("deck_notes", "读取整份 deck 的讲稿", map[string]any{"id": str("deck id")}, "id"),
 		tool("deck_export", "导出为单文件 HTML，存进文件库并返回下载地址", map[string]any{
 			"id": str("deck id"),
@@ -237,7 +236,6 @@ func mcpTools() []map[string]any {
 
 		// ---------------------------------------------------------- 组会
 		tool("meeting_list", "列出组会时段", map[string]any{}),
-		tool("meeting_current", "（旧名）当前/下一次组会", map[string]any{}),
 		tool("meeting_read", "读取一次组会的详情和材料清单", map[string]any{
 			"id": str("组会 id"),
 		}, "id"),
@@ -251,36 +249,57 @@ func mcpTools() []map[string]any {
 		tool("meeting_files", "列出某次组会挂着的材料", map[string]any{
 			"id": str("组会 id"),
 		}, "id"),
-		tool("download_period", "把一次组会挂着的材料打包成一个 zip 下载地址", map[string]any{
+		tool("meeting_archive", "把一次组会的材料打包成 zip，返回下载地址；同时带上该时段的日志正文", map[string]any{
+			"id": str("组会 id"),
+		}, "id"),
+		tool("meeting_materials", "一次组会的全部资料：deck、日志正文、文件。做 PPT 前先用它确认时间范围内的材料", map[string]any{
 			"id": str("组会 id"),
 		}, "id"),
 
-		// ---------------------------------------------------------- 文件
-		tool("list_items", "统一列出 deck / 日志 / 文件，带 id、标题、时间和访问地址；可按关键词过滤", map[string]any{
-			"kind":  str("deck / log / file，留空为全部"),
+		// ---------------------------------------------------------- 人工日志
+		tool("note_append", "记一条人工/组会日志（有正文，不再是事件流水）。可传 period_id 挂到某次组会", map[string]any{
+			"title": str("标题，可留空"), "content": str("正文，支持 Markdown"),
+			"period_id": str("可选，挂到哪个组会时段 id"),
+		}, "content"),
+		tool("note_list", "列出人工日志，可按组会时段过滤", map[string]any{
+			"period_id": str("可选，只看某个组会时段"),
+			"query":     str("可选，按标题/正文关键词过滤"),
+		}),
+		tool("note_read", "按 id 读一条日志的正文", map[string]any{
+			"id": str("日志 id（数字）"),
+		}, "id"),
+		tool("note_update", "改一条日志的标题、正文或所属组会", map[string]any{
+			"id": str("日志 id"), "title": str("新标题"), "content": str("新正文"), "period_id": str("组会 id，空串表示不挂"),
+		}, "id"),
+		tool("note_delete", "删除一条日志", map[string]any{
+			"id": str("日志 id"),
+		}, "id"),
+
+		// ---------------------------------------------------------- 统一资料
+		tool("lib_list", "统一列出 deck / note / 文件，带 id、标题、时间和访问地址；可按关键词过滤", map[string]any{
+			"kind":  str("deck / note / file，留空为全部"),
 			"query": str("按标题、备注模糊搜索"),
 			"limit": num("每类最多返回多少条，默认 30，最大 100"),
 		}),
-		tool("read_item", "按 id 读任意一条资料：deck 给整份 HTML，日志给正文，文件给元信息和下载地址", map[string]any{
-			"id": str("资料 id；也接受日志的数字 id"),
+		tool("lib_read", "按 id 读任意一条资料：deck 给整份 HTML，note 给正文，文件给元信息和下载地址", map[string]any{
+			"id": str("资料 id（deck: d_ / 文件: f_ / 日志: 数字）"),
 		}, "id"),
+
+		// ---------------------------------------------------------- 文件
 		tool("file_list", "列出文件库", map[string]any{}),
 		tool("file_upload", "上传一个小文件（base64，最大 64MB）", map[string]any{
 			"name": str("文件名，带扩展名"), "content_base64": str("文件内容的 base64"),
 			"mount": str("挂到哪个分类，默认未分类"),
 		}, "name", "content_base64"),
-		tool("create_upload", "生成一条 10 分钟有效的上传命令，适合大文件：字节不经过模型，传完直接给文件 id", map[string]any{
+		tool("file_upload_ticket", "生成一条 10 分钟有效的上传命令，适合大文件：字节不经过模型，传完直接给文件 id", map[string]any{
 			"name": str("文件名，带扩展名"), "mount": str("挂到哪个分类，默认未分类"),
 		}, "name"),
 		tool("file_delete", "从文件库删除一个文件", map[string]any{"id": str("文件 id")}, "id"),
 
 		// ---------------------------------------------------------- Agent / 摘要
-		tool("log_append", "往活动日志记一条", map[string]any{
-			"text": str("内容"), "kind": str("分类，默认 log"),
-		}, "text"),
-		tool("agent_status", "Agent 汇总状态", map[string]any{}),
+		tool("agent_status", "Agent 汇总状态（只看有哪些会话在工作，不管具体在干什么）", map[string]any{}),
 		tool("agent_sessions", "列出 Agent 会话", map[string]any{}),
-		tool("digest", "生成摘要", map[string]any{"range": str("today / week / meeting")}),
+		tool("sys_digest", "生成摘要", map[string]any{"range": str("today / week / meeting")}),
 	}
 }
 
@@ -322,8 +341,21 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 	}
 	fail := func(msg string) (string, bool) { return msg, true }
 
+	// 旧名兼容：重命名后老会话/老脚本仍能用，但规范名只有一个。
+	aliases := map[string]string{
+		"guide": "sys_guide", "digest": "sys_digest",
+		"download_period": "meeting_archive", "list_items": "lib_list",
+		"read_item": "lib_read", "create_upload": "file_upload_ticket",
+		"log_append": "note_append",
+		"task_timeline": "task_notes", "deck_write_page": "deck_slide_write",
+		"meeting_current": "meeting_list",
+	}
+	if canon, ok := aliases[name]; ok {
+		name = canon
+	}
+
 	switch name {
-	case "guide":
+	case "sys_guide":
 		return mcpGuide, false
 
 	case "project_list":
@@ -857,20 +889,72 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		s.hub.Broadcast("meetings")
 		return ok(map[string]string{"ok": "true"})
 
-	// -------------------------------------------------------------- 文件
-	case "log_append":
-		text := a.str("text")
-		if text == "" {
-			return fail("text 必填")
+	// -------------------------------------------------------------- 人工日志
+	case "note_append":
+		content := a.str("content")
+		if content == "" {
+			content = a.str("text") // 兼容旧参数名
 		}
-		kind := a.str("kind")
-		if kind == "" {
-			kind = "log"
+		if content == "" {
+			return fail("content 必填")
 		}
-		s.st.AddEvent(kind, "", text, "MCP", "")
-		s.st.AddActivity(kind, text, "", "MCP")
-		s.hub.Broadcast("events")
-		return ok(map[string]string{"ok": "true"})
+		id, err := s.st.AddNote(a.str("period_id"), a.str("title"), content)
+		if err != nil {
+			return fail(err.Error())
+		}
+		s.st.AddActivity("edit", "日志", a.str("title"), "MCP")
+		s.hub.Broadcast("notes")
+		return ok(map[string]any{"ok": true, "id": id})
+
+	case "note_list":
+		list, err := s.st.Notes(a.str("period_id"), 200)
+		if err != nil {
+			return fail(err.Error())
+		}
+		query := strings.ToLower(a.str("query"))
+		if query != "" {
+			filtered := []model.Journal{}
+			for _, n := range list {
+				if strings.Contains(strings.ToLower(n.Title+n.Content), query) {
+					filtered = append(filtered, n)
+				}
+			}
+			list = filtered
+		}
+		return ok(list)
+
+	case "note_read":
+		id, err := strconv.ParseInt(a.str("id"), 10, 64)
+		if err != nil {
+			return fail("日志 id 必须是数字")
+		}
+		n, err := s.st.NoteByID(id)
+		if err != nil {
+			return fail("没有这条日志：" + a.str("id"))
+		}
+		return ok(n)
+
+	case "note_update":
+		id, err := strconv.ParseInt(a.str("id"), 10, 64)
+		if err != nil {
+			return fail("日志 id 必须是数字")
+		}
+		if err := s.st.UpdateNote(id, a.str("period_id"), a.str("title"), a.str("content")); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("notes")
+		return ok(map[string]bool{"ok": true})
+
+	case "note_delete":
+		id, err := strconv.ParseInt(a.str("id"), 10, 64)
+		if err != nil {
+			return fail("日志 id 必须是数字")
+		}
+		if err := s.st.DeleteNote(id); err != nil {
+			return fail(err.Error())
+		}
+		s.hub.Broadcast("notes")
+		return ok(map[string]bool{"ok": true})
 
 	case "meeting_attach":
 		kind, id, pid := a.str("kind"), a.str("id"), a.str("period_id")
@@ -886,8 +970,16 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 			if err := s.st.SetFilePeriod(id, pid); err != nil {
 				return fail(err.Error())
 			}
+		case "note":
+			nid, err := strconv.ParseInt(id, 10, 64)
+			if err != nil {
+				return fail("note 的 id 必须是数字")
+			}
+			if err := s.st.SetNotePeriod(nid, pid); err != nil {
+				return fail(err.Error())
+			}
 		default:
-			return fail("kind 只能是 deck / file")
+			return fail("kind 只能是 deck / file / note")
 		}
 		s.hub.Broadcast("meetings")
 		return ok(map[string]string{"ok": "true"})
@@ -903,7 +995,7 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		}
 		return ok(list)
 
-	case "download_period":
+	case "meeting_archive":
 		id := a.str("id")
 		if id == "" {
 			return fail("id 必填")
@@ -917,7 +1009,18 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		}
 		return fmt.Sprintf("材料：%d 个\n下载地址：%s/api/meetings/%s/archive", len(list), base, id), false
 
-	case "list_items":
+	case "meeting_materials":
+		id := a.str("id")
+		if id == "" {
+			return fail("id 必填")
+		}
+		m, err := s.st.PeriodMaterials(id)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return ok(m)
+
+	case "lib_list":
 		kind := a.str("kind")
 		query := strings.ToLower(a.str("query"))
 		limit := a.num("limit", 30)
@@ -964,23 +1067,23 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 				})
 			}
 		}
-		if kind == "" || kind == "log" {
-			events, err := s.st.Events(limit * 2)
+		if kind == "" || kind == "note" || kind == "log" {
+			notes, err := s.st.Notes("", limit*2)
 			if err != nil {
 				return fail(err.Error())
 			}
-			for _, e := range events {
-				if len(out) >= limit || !match(e.Text) {
+			for _, n := range notes {
+				if len(out) >= limit || !match(n.Title, n.Content) {
 					continue
 				}
 				out = append(out, map[string]any{
-					"kind": "log", "id": e.ID, "title": e.Text, "date": e.T, "note": e.Cls,
+					"kind": "note", "id": n.ID, "title": n.Title, "date": n.T, "period_id": n.PeriodID,
 				})
 			}
 		}
 		return ok(out)
 
-	case "read_item":
+	case "lib_read":
 		id := a.str("id")
 		if id == "" {
 			return fail("id 必填")
@@ -1008,11 +1111,11 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		if err != nil {
 			return fail("id 认不出来：deck 是 d_ 开头，文件是 f_ 开头，日志是数字")
 		}
-		e, err := s.st.EventByID(n)
+		note, err := s.st.NoteByID(n)
 		if err != nil {
 			return fail("没有这条日志：" + id)
 		}
-		return ok(map[string]any{"kind": "log", "event": e})
+		return ok(map[string]any{"kind": "note", "note": note})
 
 	case "file_list":
 		list, err := s.st.Files()
@@ -1042,7 +1145,7 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		}
 		return ok(map[string]string{"id": id})
 
-	case "create_upload":
+	case "file_upload_ticket":
 		name := a.str("name")
 		if name == "" {
 			return fail("name 必填")
@@ -1093,7 +1196,7 @@ func (s *Server) callTool(name string, raw json.RawMessage, base string) (string
 		}
 		return ok(list)
 
-	case "meeting_digest", "digest":
+	case "sys_digest", "meeting_digest":
 		b, err := s.st.Bootstrap()
 		if err != nil {
 			return fail(err.Error())

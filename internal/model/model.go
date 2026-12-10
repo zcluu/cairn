@@ -93,6 +93,16 @@ type Event struct {
 	Cls  string `json:"cls"`
 }
 
+// Journal 是一条人工日志/组会记录。它是一等资料：有正文、能挂到组会时段、能进简报，
+// 不再和 Agent 调度事件混在同一条 events 流里。
+type Journal struct {
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Content  string `json:"content"`
+	PeriodID string `json:"period_id"`
+	T        string `json:"t"` // 相对时间，前端直接显示
+}
+
 type File struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -138,6 +148,7 @@ type Bootstrap struct {
 	Decks    []Deck     `json:"decks"`
 	Sessions []Session  `json:"sessions"`
 	Events   []Event    `json:"events"`
+	Notes    []Journal  `json:"notes"`
 	Files    []File     `json:"files"`
 	Outputs  []Output   `json:"outputs"`
 	Rules    []Rule     `json:"rules"`

@@ -192,6 +192,7 @@ RD.api = (function(){
     RD.data.DECKS        = b.decks     || [];
     RD.data.SESSIONS     = sessions;
     RD.data.EVENTS       = b.events    || [];
+    RD.data.NOTES        = b.notes     || [];
     RD.data.FILES        = b.files     || [];
     RD.data.OUTPUTS      = b.outputs   || [];
     RD.data.NOTIFY_RULES = b.rules     || [];
@@ -251,6 +252,16 @@ RD.api = (function(){
     await reload();
   }
 
+  /* 人工日志：写正文，可挂组会时段 */
+  const createNote = body => post('/api/notes', body).then(reload);
+  function updateNote(id, body){
+    return req('/api/notes/' + encodeURIComponent(id), {method:'PUT',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(reload);
+  }
+  function deleteNote(id){
+    return req('/api/notes/' + encodeURIComponent(id), {method:'DELETE'}).then(reload);
+  }
+
   const digest = range => req('/api/digest?range=' + encodeURIComponent(range || 'today'));
 
   const remote = (action, page) => post('/api/remote', {action, page: page || 0}).then(reload);
@@ -275,6 +286,7 @@ RD.api = (function(){
 
   return {req, post, load, reload, toggleTask, toggleRule,
           createTask, createProject, createDeck, saveSettings, testNotify,
+          createNote, updateNote, deleteNote,
           upload, digest, remote, connect,
           init, file, href, isDesktop, info, fixLinks, watchLinks};
 })();

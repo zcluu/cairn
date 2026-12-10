@@ -69,6 +69,10 @@ func TestSmoke(t *testing.T) {
 	if n := len(boot["sessions"].([]any)); n != 1 {
 		t.Fatalf("one session expected, got %d", n)
 	}
+	// agent 调度不写 events：只留下会话，不再有 agent 事件混进人工日志
+	if boot["notes"] == nil {
+		t.Fatalf("bootstrap should carry notes")
+	}
 
 	_, live, _ := call(http.MethodGet, "/api/agent/live", "")
 	dev, ok := live["provider_devices"].(map[string]any)["codebuddy"].(map[string]any)["zclu"]
@@ -126,6 +130,20 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("ticket upload: %d %v", putResp.StatusCode, uploaded)
 	}
 
+	// 人工日志：写正文、挂组会；和事件流分开
+	call(http.MethodPost, "/api/notes", `{"title":"组会记录","content":"讨论了实验结果","period_id":""}`)
+	codeNotes, _, rawNotes := call(http.MethodGet, "/api/notes", "")
+	if codeNotes != 200 || !strings.Contains(rawNotes, "讨论了实验结果") {
+		t.Fatalf("notes should carry body text: %d %s", codeNotes, rawNotes)
+	}
+
+	// 组会安排可配置：默认周一/周四，设置后能读回
+	call(http.MethodPost, "/api/settings", `{"meeting_days":"1,4","meeting_hour":"14:00"}`)
+	_, cfg, _ := call(http.MethodGet, "/api/settings", "")
+	if cfg["meeting_days"] != "1,4" || cfg["meeting_hour"] != "14:00" {
+		t.Fatalf("meeting config roundtrip failed: %v", cfg)
+	}
+
 	_, settings2, _ := call(http.MethodGet, "/api/settings", "")
 	if len(settings2["token"].(string)) != 32 {
 		t.Fatalf("settings should expose the token: %v", settings2)
@@ -139,6 +157,10 @@ func TestSmoke(t *testing.T) {
 		{"/rd_hook.py", "def device_name"},
 		{"/rear.html", "provider_devices"},
 		{"/assets/js/views/settings.js", "s-smtp-pass"},
+		{"/assets/js/views/settings.js", "saveMeeting"},
+		{"/assets/js/views/notes.js", "RD.views.notes"},
+		{"/notes", "views/notes.js"},
+		{"/assets/js/views/notes.js", "noteEditorFor"},
 		{"/desktop/overlay.js", "s.device"},
 		{"/desktop/settings.js", "overlay_idle_minutes"},
 		{"/assets/css/views.css", "手机适配"},

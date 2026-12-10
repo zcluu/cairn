@@ -34,6 +34,9 @@ func (s *Store) Bootstrap() (*model.Bootstrap, error) {
 	if b.Events, err = s.Events(10); err != nil {
 		return nil, err
 	}
+	if b.Notes, err = s.Notes("", 200); err != nil {
+		return nil, err
+	}
 	if b.Files, err = s.Files(); err != nil {
 		return nil, err
 	}
@@ -273,8 +276,8 @@ func (s *Store) Meetings() ([]model.Meeting, error) {
 func (s *Store) periodItems(periodID string) []string {
 	var decks, logs, files int
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM decks WHERE period_id=?`, periodID).Scan(&decks)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM files WHERE period_id=? AND kind='md'`, periodID).Scan(&logs)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM files WHERE period_id=? AND kind<>'md'`, periodID).Scan(&files)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM notes WHERE period_id=?`, periodID).Scan(&logs)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM files WHERE period_id=?`, periodID).Scan(&files)
 
 	items := []string{}
 	if decks > 0 {

@@ -94,6 +94,10 @@ func (s *Store) migrate() error {
 			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, ref TEXT DEFAULT '',
 			text TEXT NOT NULL, actor TEXT DEFAULT '', cls TEXT DEFAULT '',
 			created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS notes(
+			id INTEGER PRIMARY KEY AUTOINCREMENT, period_id TEXT DEFAULT '',
+			title TEXT DEFAULT '', content TEXT NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS activity(
 			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, obj TEXT DEFAULT '',
 			detail TEXT DEFAULT '', source TEXT DEFAULT '', created_at TEXT NOT NULL)`,
@@ -115,6 +119,7 @@ func (s *Store) migrate() error {
 			key TEXT PRIMARY KEY, value TEXT DEFAULT '')`,
 		`CREATE INDEX IF NOT EXISTS idx_tasks_pid ON tasks(project_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_events_time ON events(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_notes_period ON notes(period_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_time ON activity(created_at)`,
 	}
 	for _, q := range stmts {
@@ -139,7 +144,11 @@ func (s *Store) migrate() error {
 	if err != nil {
 		return err
 	}
-	return s.ensureRules()
+	if err := s.ensureRules(); err != nil {
+		return err
+	}
+	// 按组会安排补齐未来时段（默认周一/周四 14:00）。历史时段不动。
+	return s.EnsurePeriods()
 }
 
 // ensureRules 只在规则表为空时补上默认项，老库已有规则就不动。

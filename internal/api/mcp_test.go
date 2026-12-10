@@ -70,13 +70,13 @@ var legacyMap = map[string]string{
 	"memo_archive_task": "task_archive", "memo_create_reminder": "reminder_create",
 	"memo_list_reminders": "reminder_list", "memo_cancel_reminder": "reminder_cancel",
 
-	"guide": "guide", "list_items": "list_items", "read_item": "read_item",
+	"guide": "sys_guide", "list_items": "lib_list", "read_item": "lib_read",
 	"create_deck": "deck_create", "read_deck": "deck_read", "read_notes": "deck_notes",
 	"update_deck": "deck_update", "list_slides": "deck_slides", "read_slide": "deck_slide_read",
 	"write_slide": "deck_slide_write", "delete_slide": "deck_slide_delete",
-	"append_log": "log_append", "upload_file": "file_upload", "create_upload": "create_upload",
+	"append_log": "note_append", "upload_file": "file_upload", "create_upload": "file_upload_ticket",
 	"list_periods": "meeting_list", "read_period": "meeting_read",
-	"download_period": "download_period", "skip_period": "meeting_skip",
+	"download_period": "meeting_archive", "skip_period": "meeting_skip",
 	"reschedule_period": "meeting_reschedule", "set_item_period": "meeting_attach",
 	"export_deck": "deck_export", "delete_item": "deck_delete", // 文件另有 file_delete
 	"deck_history": "deck_history", "deck_diff": "deck_diff", "deck_restore": "deck_restore",
@@ -137,6 +137,8 @@ func TestEveryToolCallable(t *testing.T) {
 	decode(t, callOK(t, s, "project_list", nil), &projects)
 	pid := projects[0]["id"].(string)
 
+	callOK(t, s, "sys_guide", nil)
+	// 旧名 guide 仍可用（兼容映射）
 	callOK(t, s, "guide", nil)
 	callOK(t, s, "task_today", nil)
 
@@ -214,19 +216,32 @@ func TestEveryToolCallable(t *testing.T) {
 		t.Fatalf("ticket missing: %s", text)
 	}
 
-	callOK(t, s, "log_append", map[string]any{"text": "跑完一组消融", "kind": "log"})
-	evs, err := st.Events(1)
-	if err != nil || len(evs) == 0 {
-		t.Fatalf("events: %v", err)
-	}
-	callOK(t, s, "read_item", map[string]any{"id": strconv.FormatInt(evs[0].ID, 10)})
-	callOK(t, s, "read_item", map[string]any{"id": did})
-	callOK(t, s, "read_item", map[string]any{"id": fid})
-	callOK(t, s, "list_items", map[string]any{"limit": 10})
-	callOK(t, s, "list_items", map[string]any{"kind": "deck"})
+	// 人工日志：进 notes，不再写 events；可挂组会、可检索、可读正文
+	var note map[string]any
+	decode(t, callOK(t, s, "note_append", map[string]any{
+		"title": "消融实验记录", "content": "跑完一组消融", "period_id": period,
+	}), &note)
+	nid := strconv.FormatInt(int64(note["id"].(float64)), 10)
+	callOK(t, s, "note_list", map[string]any{"period_id": period})
+	callOK(t, s, "note_list", map[string]any{"query": "消融"})
+	callOK(t, s, "note_read", map[string]any{"id": nid})
+	callOK(t, s, "note_update", map[string]any{"id": nid, "content": "跑完两组消融"})
+	callOK(t, s, "log_append", map[string]any{"text": "旧参数名仍可用"}) // 旧名兼容
+	callOK(t, s, "meeting_attach", map[string]any{"kind": "note", "id": nid, "period_id": period})
+	callOK(t, s, "meeting_materials", map[string]any{"id": period})
+
+	callOK(t, s, "lib_read", map[string]any{"id": nid})
+	callOK(t, s, "lib_read", map[string]any{"id": did})
+	callOK(t, s, "lib_read", map[string]any{"id": fid})
+	callOK(t, s, "lib_list", map[string]any{"limit": 10})
+	callOK(t, s, "lib_list", map[string]any{"kind": "note"})
 	callOK(t, s, "agent_status", nil)
 	callOK(t, s, "agent_sessions", nil)
-	callOK(t, s, "digest", map[string]any{"range": "week"})
+	callOK(t, s, "sys_digest", map[string]any{"range": "week"})
+	callOK(t, s, "download_period", map[string]any{"id": period}) // 旧名兼容
+
+	// 收尾删掉日志
+	callOK(t, s, "note_delete", map[string]any{"id": nid})
 
 	// 收尾：先解绑再删
 	callOK(t, s, "file_delete", map[string]any{"id": fid})
