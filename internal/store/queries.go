@@ -273,12 +273,13 @@ func (s *Store) tasks(includeArchived bool) ([]model.Task, error) {
 }
 
 func (s *Store) Meetings() ([]model.Meeting, error) {
+	hour := s.MeetingConfig().Hour
+	now := Now()
 	// 日期升序：前端「下一次」取第一个 upcoming 就是最近的，不是最远的。
 	rows, err := s.DB.Query(`SELECT id,COALESCE(project_id,''),label,at,state FROM periods ORDER BY at ASC`)
 	if err != nil {
 		return nil, err
 	}
-	today := Today()
 	out := []model.Meeting{}
 	for rows.Next() {
 		var m model.Meeting
@@ -287,12 +288,12 @@ func (s *Store) Meetings() ([]model.Meeting, error) {
 			return nil, err
 		}
 		// 显式状态优先：paused / skipped 是用户主动设的，别被日期覆盖。
-		// 否则按日期判定：过去的归档，未来的待进行。
+		// 否则按时间判定：开完的归档，还没开的待进行（当天过点也算开完）。
 		if m.State != "paused" && m.State != "skipped" {
-			if m.Date >= today {
-				m.State = "upcoming"
-			} else {
+			if meetingEndedAt(m.Date, hour, now) {
 				m.State = "archived"
+			} else {
+				m.State = "upcoming"
 			}
 		}
 		out = append(out, m)

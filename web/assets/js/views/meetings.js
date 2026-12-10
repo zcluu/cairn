@@ -280,8 +280,9 @@ function attachMeeting(kind, periodID){
 }
 
 function stateBadge(state){
-  if (state === 'paused')  return '<span class="badge is-amber">已暂停</span>';
-  if (state === 'skipped') return '<span class="badge">已跳过</span>';
+  if (state === 'upcoming') return '<span class="badge is-green">待开</span>';
+  if (state === 'paused')   return '<span class="badge is-amber">已暂停</span>';
+  if (state === 'skipped')  return '<span class="badge">已跳过</span>';
   return '<span class="badge">已归档</span>';
 }
 

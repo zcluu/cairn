@@ -1,6 +1,30 @@
 package store
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+// 当天开完会之后，这一场就算过去了：新建任务要落到下一场。
+func TestMeetingEndedAt(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 10, h, m, 0, 0, time.UTC) }
+	cases := []struct {
+		date, hour string
+		now        time.Time
+		want       bool
+	}{
+		{"2026-12-09", "14:00", at(9, 0), true},
+		{"2026-12-10", "14:00", at(13, 59), false},
+		{"2026-12-10", "14:00", at(14, 0), true},
+		{"2026-12-10", "14:00", at(19, 30), true},
+		{"2026-12-11", "14:00", at(23, 0), false},
+	}
+	for _, c := range cases {
+		if got := meetingEndedAt(c.date, c.hour, c.now); got != c.want {
+			t.Fatalf("%s %s at %s: got %v want %v", c.date, c.hour, c.now, got, c.want)
+		}
+	}
+}
 
 // 任务默认挂到本课题下一次组会；组会跳过就顺延，开完就自动收尾。
 func TestTaskFollowsMeeting(t *testing.T) {

@@ -52,9 +52,9 @@ type Meeting struct {
 
 // MeetingConfig 是组会安排，下发到前端用于显示开会时间。
 type MeetingConfig struct {
-	Days    []int  `json:"days"`
-	Hour    string `json:"hour"`
-	Paused  bool   `json:"paused"`
+	Days   []int  `json:"days"`
+	Hour   string `json:"hour"`
+	Paused bool   `json:"paused"`
 }
 
 type Deck struct {
@@ -153,32 +153,32 @@ type Activity struct {
 
 // Bootstrap 是一次性下发的全量状态，前端拿到后直接渲染。
 type Bootstrap struct {
-	Projects []Project  `json:"projects"`
-	Tasks    []Task     `json:"tasks"`
-	Meetings []Meeting  `json:"meetings"`
-	Decks    []Deck     `json:"decks"`
-	Sessions []Session  `json:"sessions"`
-	Events   []Event    `json:"events"`
-	Notes    []Journal  `json:"notes"`
+	Projects []Project     `json:"projects"`
+	Tasks    []Task        `json:"tasks"`
+	Meetings []Meeting     `json:"meetings"`
+	Decks    []Deck        `json:"decks"`
+	Sessions []Session     `json:"sessions"`
+	Events   []Event       `json:"events"`
+	Notes    []Journal     `json:"notes"`
 	Meeting  MeetingConfig `json:"meeting"`
-	Files    []File     `json:"files"`
-	Outputs  []Output   `json:"outputs"`
-	Rules    []Rule     `json:"rules"`
-	Activity []Activity `json:"activity"`
-	Today    string     `json:"today"`
-	Agent    string     `json:"agent"` // 汇总后的 Agent 状态
-	DataDir  string     `json:"data_dir"`
-	Remote   Remote     `json:"remote"`
+	Files    []File        `json:"files"`
+	Outputs  []Output      `json:"outputs"`
+	Rules    []Rule        `json:"rules"`
+	Activity []Activity    `json:"activity"`
+	Today    string        `json:"today"`
+	Agent    string        `json:"agent"` // 汇总后的 Agent 状态
+	DataDir  string        `json:"data_dir"`
+	Remote   Remote        `json:"remote"`
 }
 
 // Remote 是手机遥控的当前状态，桌面端与手机端共用这一份。
 type Remote struct {
-	DeckID  string `json:"deck_id"`
-	Deck    string `json:"deck"`
-	Page    int    `json:"page"`
-	Pages   int    `json:"pages"`
-	From    string `json:"from"`       // 最后一次翻页的来源端 id，避免放映页跟随自己的旧响应
-	Presenting bool `json:"presenting"` // 真有放映页在心跳；关掉后自动落下来
+	DeckID     string `json:"deck_id"`
+	Deck       string `json:"deck"`
+	Page       int    `json:"page"`
+	Pages      int    `json:"pages"`
+	From       string `json:"from"`       // 最后一次翻页的来源端 id，避免放映页跟随自己的旧响应
+	Presenting bool   `json:"presenting"` // 真有放映页在心跳；关掉后自动落下来
 
 	Note    string `json:"note"`
 	Eyebrow string `json:"eyebrow"`

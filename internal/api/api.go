@@ -58,13 +58,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/digest", s.handleDigest)
 	mux.HandleFunc("GET /api/digest.md", s.handleDigestMarkdown)
 	mux.HandleFunc("GET /api/activity", s.handleActivity)
-        mux.HandleFunc("GET /api/events/stream", s.handleStream)
+	mux.HandleFunc("GET /api/events/stream", s.handleStream)
 
-        // 人工日志（独立于 events，可挂组会）
-        mux.HandleFunc("GET /api/notes", s.handleNotes)
-        mux.HandleFunc("POST /api/notes", s.handleCreateNote)
-        mux.HandleFunc("PUT /api/notes/{id}", s.handleUpdateNote)
-        mux.HandleFunc("DELETE /api/notes/{id}", s.handleDeleteNote)
+	// 人工日志（独立于 events，可挂组会）
+	mux.HandleFunc("GET /api/notes", s.handleNotes)
+	mux.HandleFunc("POST /api/notes", s.handleCreateNote)
+	mux.HandleFunc("PUT /api/notes/{id}", s.handleUpdateNote)
+	mux.HandleFunc("DELETE /api/notes/{id}", s.handleDeleteNote)
 
 	// 写
 	mux.HandleFunc("POST /api/tasks", s.handleCreateTask)

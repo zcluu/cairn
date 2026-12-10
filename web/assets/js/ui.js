@@ -194,6 +194,12 @@ RD.ui = (function(){
     const opts = D.PROJECTS.map(p =>
       `<option value="${p.id}" ${p.id === RD.state.proj ? 'selected' : ''}>${RD.util.esc(p.name)}</option>`).join('');
 
+    // 默认挂到本课题下一次组会，截止日直接显示那一场，省得用户自己算
+    const nextMeet = (D.MEETINGS || [])
+      .filter(m => m.state === 'upcoming' && (!m.pid || !RD.state.proj || m.pid === RD.state.proj))
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const bindDate = nextMeet ? nextMeet.date : RD.util.today();
+
     const forms = {
       task: `
         <div class="field"><div class="field-label">标题</div>
@@ -201,7 +207,7 @@ RD.ui = (function(){
         <div class="field"><div class="field-label">课题</div>
           <div class="field-ctl"><select class="inp" id="f-pid">${opts}</select></div></div>
         <div class="field"><div class="field-label">截止日</div>
-          <div class="field-ctl"><input class="inp" id="f-due" type="date" value="${RD.util.today()}" disabled></div></div>
+          <div class="field-ctl"><input class="inp" id="f-due" type="date" value="${bindDate}" disabled></div></div>
         <div class="field"><div class="field-label">组会</div>
           <div class="field-ctl">
             <label class="small muted" style="display:flex;align-items:center;gap:6px">

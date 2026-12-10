@@ -108,6 +108,8 @@
   overflow:hidden;cursor:pointer;transition:border-color .12s,box-shadow .12s;
 }
 .deck-card:hover{border-color:var(--accent-line);box-shadow:0 4px 16px rgba(15,23,42,.06)}
+/* 已过期：日期过了的稿子压暗，避免和本周要讲的混在一起 */
+.deck-card.is-past .deck-thumb{opacity:.55}
 .deck-thumb{
   aspect-ratio:16/10;background:var(--bg);border-bottom:1px solid var(--line-soft);
   padding:16px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;

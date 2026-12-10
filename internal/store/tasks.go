@@ -226,26 +226,53 @@ func (s *Store) FilesByPeriod(periodID string) ([]model.File, error) {
 
 // ---------------------------------------------------------------- 任务 × 组会
 
+// meetingEndedAt 判断某场组会是否已经开完：日期过了，或者就是今天但已过开会时间。
+// 只按日期算的话，当天开完会新建的任务会被绑回已经结束的那一场。
+func meetingEndedAt(at, hour string, now time.Time) bool {
+	today := now.Format("2006-01-02")
+	if at < today {
+		return true
+	}
+	if at > today {
+		return false
+	}
+	hh, mm := 14, 0
+	fmt.Sscanf(hour, "%d:%d", &hh, &mm)
+	return now.Hour() > hh || (now.Hour() == hh && now.Minute() >= mm)
+}
+
 // NextPeriod 取某课题下一次还没开的组会：优先本课题，其次所有课题共用的。
 func (s *Store) NextPeriod(pid string) (model.Meeting, bool) {
-	return s.queryPeriod(`at>=?`, Today(), pid)
+	return s.queryPeriod(Today(), pid)
 }
 
 // NextPeriodAfter 取某天之后的下一次组会，顺延任务用。
 func (s *Store) NextPeriodAfter(pid, date string) (model.Meeting, bool) {
-	return s.queryPeriod(`at>?`, date, pid)
+	return s.queryPeriod(date, pid)
 }
 
-func (s *Store) queryPeriod(cond string, arg any, pid string) (model.Meeting, bool) {
-	var m model.Meeting
-	err := s.DB.QueryRow(`SELECT id,COALESCE(project_id,''),label,at FROM periods
-		WHERE `+cond+` AND state NOT IN ('paused','skipped') AND (project_id=? OR project_id='')
-		ORDER BY at ASC LIMIT 1`, arg, pid).
-		Scan(&m.ID, &m.PID, &m.Label, &m.Date)
+// queryPeriod 从 from 起往后找第一场还没结束的组会。
+func (s *Store) queryPeriod(from, pid string) (model.Meeting, bool) {
+	hour := s.MeetingConfig().Hour
+	now := Now()
+	rows, err := s.DB.Query(`SELECT id,COALESCE(project_id,''),label,at FROM periods
+		WHERE at>=? AND state NOT IN ('paused','skipped') AND (project_id=? OR project_id='')
+		ORDER BY at ASC`, from, pid)
 	if err != nil {
 		return model.Meeting{}, false
 	}
-	return m, true
+	defer rows.Close()
+	for rows.Next() {
+		var m model.Meeting
+		if err := rows.Scan(&m.ID, &m.PID, &m.Label, &m.Date); err != nil {
+			return model.Meeting{}, false
+		}
+		if meetingEndedAt(m.Date, hour, now) {
+			continue
+		}
+		return m, true
+	}
+	return model.Meeting{}, false
 }
 
 // RolloverTasks 组会被跳过/暂停后，把它挂着的任务顺延到同课题的下一次组会。
@@ -270,10 +297,34 @@ func (s *Store) RolloverTasks(periodID string) error {
 // closePastMeetingTasks 组会开完，跟着组会走的任务自动收尾。
 // 只动 auto=1 的任务：手动定过截止日的任务仍归用户自己控制。
 func (s *Store) closePastMeetingTasks() error {
-	_, err := s.DB.Exec(`UPDATE tasks SET status='done', updated_at=?
-		WHERE COALESCE(auto,0)=1 AND status<>'done' AND COALESCE(period_id,'')<>''
-		AND period_id IN (SELECT id FROM periods WHERE at<? AND state NOT IN ('paused','skipped'))`,
-		Now().Format(time.RFC3339), Today())
+	hour := s.MeetingConfig().Hour
+	now := Now()
+	rows, err := s.DB.Query(`SELECT id,at FROM periods WHERE state NOT IN ('paused','skipped')`)
+	if err != nil {
+		return err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id, at string
+		if err := rows.Scan(&id, &at); err != nil {
+			rows.Close()
+			return err
+		}
+		if meetingEndedAt(at, hour, now) {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return nil
+	}
+	q := `UPDATE tasks SET status='done', updated_at=? WHERE COALESCE(auto,0)=1 AND status<>'done' AND period_id IN (?` +
+		strings.Repeat(",?", len(ids)-1) + `)`
+	args := []any{now.Format(time.RFC3339)}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	_, err = s.DB.Exec(q, args...)
 	return err
 }
 

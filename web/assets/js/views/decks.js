@@ -37,11 +37,15 @@ function setDeckTab(tab){
 function deckList(){
   const U = RD.util, D = RD.data;
   const R = D.REMOTE || {};
+  const today = U.today();
 
   return `
   <div class="deck-grid">
-    ${D.DECKS.map(d => `
-      <div class="deck-card" onclick="openDeck('${d.id}')">
+    ${D.DECKS.map(d => {
+      // 演示日期已经过去的稿子标一下，避免和本周要讲的那份混在一起
+      const past = d.date && d.date < today;
+      return `
+      <div class="deck-card${past ? ' is-past' : ''}" onclick="openDeck('${d.id}')">
         <div class="deck-thumb">
           <div class="dt-eyebrow">组会汇报</div>
           <div class="dt-title">${U.esc(d.name.split(' · ')[0])}</div>
@@ -56,10 +60,11 @@ function deckList(){
             <span>${d.date.slice(5)}</span>
             ${(R.presenting && R.deck_id === d.id)
               ? `<span class="badge is-green" style="margin-left:auto">演示中 · 第 ${R.page} 页</span>`
-              : ''}
+              : (past ? '<span class="badge" style="margin-left:auto">已过期</span>' : '')}
           </div>
         </div>
-      </div>`).join('')}
+      </div>`;
+    }).join('')}
   </div>`;
 }
 
