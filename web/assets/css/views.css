@@ -206,6 +206,13 @@
 .note-inline b{display:block;color:var(--ink);font-weight:600}
 .note-inline span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+/* 组会详情里的一行材料：名字占满，右边是状态和操作 */
+.mrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line-soft);font-size:12.5px}
+.mrow:last-child{border-bottom:0}
+.mrow > :first-child{flex:1;min-width:0;color:var(--ink)}
+.mrow a{color:var(--ink);text-decoration:none}
+.mrow a:hover{text-decoration:underline}
+
 @media (max-width:640px){
   .note-meta{margin-left:0;width:100%}
   .note-top{flex-direction:column;gap:2px}

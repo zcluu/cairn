@@ -130,7 +130,7 @@ func TestToolSpecsAreWellFormed(t *testing.T) {
 func TestEveryToolCallable(t *testing.T) {
 	s, st := newMCPTestServer(t)
 
-	if _, err := st.CreateProject("测试课题", "", "", ""); err != nil {
+	if _, err := st.CreateProject("测试课题", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	var projects []map[string]any

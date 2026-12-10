@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -20,14 +21,17 @@ type TaskPatch struct {
 
 func (s *Store) TaskByID(id string) (*model.Task, error) {
 	var t model.Task
-	var archived int
+	var archived, auto int
 	err := s.DB.QueryRow(`SELECT id,project_id,title,status,due,tag,
-		COALESCE(priority,1),COALESCE(detail,''),COALESCE(archived,0) FROM tasks WHERE id=?`, id).
-		Scan(&t.ID, &t.PID, &t.Title, &t.Status, &t.Due, &t.Tag, &t.Priority, &t.Detail, &archived)
+		COALESCE(priority,1),COALESCE(detail,''),COALESCE(archived,0),
+		COALESCE(period_id,''),COALESCE(auto,0) FROM tasks WHERE id=?`, id).
+		Scan(&t.ID, &t.PID, &t.Title, &t.Status, &t.Due, &t.Tag, &t.Priority, &t.Detail, &archived,
+			&t.PeriodID, &auto)
 	if err != nil {
 		return nil, err
 	}
 	t.Archived = archived == 1
+	t.Auto = auto == 1
 	t.Late = t.Status != "done" && t.Due != "" && t.Due < Today()
 	return &t, nil
 }
@@ -58,13 +62,22 @@ func (s *Store) AddTaskNote(id, text string) error {
 	return err
 }
 
-// CreateTaskEx 供 MCP 使用：due / tag 可以留空，不再自动填今天。
+// CreateTaskEx 供 MCP 使用：due / tag 可以留空。
+// 没给截止日就挂到本课题下一次组会，组会开完自动收尾。
 func (s *Store) CreateTaskEx(pid, title, due, tag, detail string, priority int) (*model.Task, error) {
 	now := Now().Format(time.RFC3339)
 	id := NewID("t")
-	_, err := s.DB.Exec(`INSERT INTO tasks(id,project_id,title,status,due,tag,priority,detail,created_at,updated_at)
-		VALUES(?,?,?,'todo',?,?,?,?,?,?)`,
-		id, pid, title, due, tag, priority, detail, now, now)
+	status := "todo"
+	periodID := ""
+	auto := 0
+	if due == "" {
+		if p, ok := s.NextPeriod(pid); ok {
+			periodID, due, auto, status = p.ID, p.Date, 1, "doing"
+		}
+	}
+	_, err := s.DB.Exec(`INSERT INTO tasks(id,project_id,title,status,due,tag,priority,detail,period_id,auto,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, pid, title, status, due, tag, priority, detail, periodID, auto, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -209,4 +222,79 @@ func (s *Store) FilesByPeriod(periodID string) ([]model.File, error) {
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------- 任务 × 组会
+
+// NextPeriod 取某课题下一次还没开的组会：优先本课题，其次所有课题共用的。
+func (s *Store) NextPeriod(pid string) (model.Meeting, bool) {
+	return s.queryPeriod(`at>=?`, Today(), pid)
+}
+
+// NextPeriodAfter 取某天之后的下一次组会，顺延任务用。
+func (s *Store) NextPeriodAfter(pid, date string) (model.Meeting, bool) {
+	return s.queryPeriod(`at>?`, date, pid)
+}
+
+func (s *Store) queryPeriod(cond string, arg any, pid string) (model.Meeting, bool) {
+	var m model.Meeting
+	err := s.DB.QueryRow(`SELECT id,COALESCE(project_id,''),label,at FROM periods
+		WHERE `+cond+` AND state NOT IN ('paused','skipped') AND (project_id=? OR project_id='')
+		ORDER BY at ASC LIMIT 1`, arg, pid).
+		Scan(&m.ID, &m.PID, &m.Label, &m.Date)
+	if err != nil {
+		return model.Meeting{}, false
+	}
+	return m, true
+}
+
+// RolloverTasks 组会被跳过/暂停后，把它挂着的任务顺延到同课题的下一次组会。
+// 截止日跟着组会走的任务一起改；手动定过截止日的只换组会，不动日期。
+func (s *Store) RolloverTasks(periodID string) error {
+	var pid, date string
+	if err := s.DB.QueryRow(`SELECT COALESCE(project_id,''),at FROM periods WHERE id=?`, periodID).
+		Scan(&pid, &date); err != nil {
+		return err
+	}
+	next, ok := s.NextPeriodAfter(pid, date)
+	if !ok {
+		return nil
+	}
+	_, err := s.DB.Exec(`UPDATE tasks
+		SET period_id=?, due=CASE WHEN COALESCE(auto,0)=1 THEN ? ELSE due END, updated_at=?
+		WHERE period_id=? AND status<>'done'`,
+		next.ID, next.Date, Now().Format(time.RFC3339), periodID)
+	return err
+}
+
+// closePastMeetingTasks 组会开完，跟着组会走的任务自动收尾。
+// 只动 auto=1 的任务：手动定过截止日的任务仍归用户自己控制。
+func (s *Store) closePastMeetingTasks() error {
+	_, err := s.DB.Exec(`UPDATE tasks SET status='done', updated_at=?
+		WHERE COALESCE(auto,0)=1 AND status<>'done' AND COALESCE(period_id,'')<>''
+		AND period_id IN (SELECT id FROM periods WHERE at<? AND state NOT IN ('paused','skipped'))`,
+		Now().Format(time.RFC3339), Today())
+	return err
+}
+
+// AttachToPeriod 把 deck / 任务 / 文件挂到某次组会。
+func (s *Store) AttachToPeriod(kind, id, periodID string) error {
+	switch kind {
+	case "deck":
+		_, err := s.DB.Exec(`UPDATE decks SET period_id=? WHERE id=?`, periodID, id)
+		return err
+	case "file":
+		_, err := s.DB.Exec(`UPDATE files SET period_id=? WHERE id=?`, periodID, id)
+		return err
+	case "task":
+		var date string
+		if err := s.DB.QueryRow(`SELECT at FROM periods WHERE id=?`, periodID).Scan(&date); err != nil {
+			return err
+		}
+		_, err := s.DB.Exec(`UPDATE tasks
+			SET period_id=?, due=CASE WHEN COALESCE(auto,0)=1 THEN ? ELSE due END, updated_at=?
+			WHERE id=?`, periodID, date, Now().Format(time.RFC3339), id)
+		return err
+	}
+	return fmt.Errorf("不支持的类型：%s", kind)
 }

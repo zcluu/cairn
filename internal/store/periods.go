@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"researchd/internal/model"
 )
@@ -28,17 +29,62 @@ func (s *Store) MeetingConfig() model.MeetingConfig {
 	return model.MeetingConfig{Days: days, Hour: hour, Paused: s.Setting("meeting_paused", "0") == "1"}
 }
 
-// EnsurePeriods 按当前组会安排补齐未来的时段：已存在的日期不重复建，
-// 历史的、挂着资料的时段一律不动。每次改组会设置后调用一次即可。
+// EnsurePeriods 按当前组会安排给每个课题补齐未来的时段：已存在的日期不重复建，
+// 历史的、挂着资料的时段一律不动。每次改组会设置或新建课题后调用一次即可。
 func (s *Store) EnsurePeriods() error {
 	cfg := s.MeetingConfig()
 	// 整体暂停时不再补新时段；已有的不动（用户主动设的状态全部保留）。
 	if cfg.Paused {
 		return nil
 	}
+	// 老库里的共用时段先归到第一个课题，避免和课题自己的时段重复。
+	if err := s.migratePeriodProjects(); err != nil {
+		return err
+	}
+
+	projects, err := s.Projects()
+	if err != nil {
+		return err
+	}
+	pids := []string{}
+	for _, p := range projects {
+		pids = append(pids, p.ID)
+	}
+	if len(pids) == 0 {
+		pids = []string{""}
+	}
+
 	now := Now()
+	for _, pid := range pids {
+		if err := s.ensurePeriodsFor(pid, cfg, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migratePeriodProjects 把没有课题归属的老时段一次性挂到第一个课题下。
+// 没有课题时先不动，等用户建了课题再迁。
+func (s *Store) migratePeriodProjects() error {
+	if s.Setting("periods_project_migrated", "") == "1" {
+		return nil
+	}
+	list, err := s.Projects()
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	if _, err := s.DB.Exec(`UPDATE periods SET project_id=? WHERE COALESCE(project_id,'')=''`, list[0].ID); err != nil {
+		return err
+	}
+	return s.SetSetting("periods_project_migrated", "1")
+}
+
+func (s *Store) ensurePeriodsFor(pid string, cfg model.MeetingConfig, now time.Time) error {
 	existing := map[string]bool{}
-	rows, err := s.DB.Query(`SELECT at FROM periods`)
+	rows, err := s.DB.Query(`SELECT at FROM periods WHERE COALESCE(project_id,'')=?`, pid)
 	if err != nil {
 		return err
 	}
@@ -69,9 +115,8 @@ func (s *Store) EnsurePeriods() error {
 			continue
 		}
 		label := fmt.Sprintf("%02d-%02d 组会", day.Month(), day.Day())
-		_, err = s.DB.Exec(`INSERT INTO periods(id,project_id,label,at,state) VALUES(?,?,?,?,?)`,
-			NewID("m"), "", label, at, "upcoming")
-		if err != nil {
+		if _, err := s.DB.Exec(`INSERT INTO periods(id,project_id,label,at,state) VALUES(?,?,?,?,?)`,
+			NewID("m"), pid, label, at, "upcoming"); err != nil {
 			return err
 		}
 		existing[at] = true
@@ -111,6 +156,7 @@ func (s *Store) DecksByPeriod(periodID string) ([]model.Deck, error) {
 		if err := rows.Scan(&d.ID, &d.Name, &d.Pages, &d.Rev, &d.Date, &d.Note); err != nil {
 			return nil, err
 		}
+		d.PeriodID = periodID
 		out = append(out, d)
 	}
 	return out, rows.Err()

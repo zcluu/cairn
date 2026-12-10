@@ -87,15 +87,17 @@
   }
 
   function render(d) {
-    var pages = d.pages || [];
+    // 隐藏页不参与放映：不渲染、不计数、跳页也点不到
+    var pages = (d.pages || []).filter(function (p) { return !pageHidden(p.html); });
     if (!pages.length) {
       els.empty.hidden = false;
-      els.empty.textContent = "这份演示还没有页";
+      els.empty.textContent = "这份演示还没有可放映的页";
       return;
     }
 
     document.title = d.name + " · 放映";
     els.name.textContent = d.name;
+    els.meta.textContent = pages.length + " 页";
 
     els.body.innerHTML = pages.map(function (p, i) {
       return p.html.replace("<section", '<section data-i="' + i + '"');
@@ -116,31 +118,27 @@
     // 讲稿跟着页走，后端已经单独给了 notes 列
     state.notes = pages.map(function (p) { return p.notes || ""; });
 
-    var hidden = state.slides.filter(function (_, i) { return isHidden(i); }).length;
-    els.meta.textContent = pages.length + " 页" + (hidden ? " · " + hidden + " 页隐藏" : "");
-
     els.empty.hidden = true;
     els.body.addEventListener("scroll", checkCue, { passive: true });
 
-    var first = step(-1, 1);
-    goto(first < 0 ? 0 : first, { silent: true });
+    goto(0, { silent: true });
     claimDeck();
     connect();
+    heartbeat();
   }
 
-  /* ------------------------------------------------------------ 隐藏页 */
-
-  // 隐藏页编辑时照常存在，放映翻页时跳过；总览里点它仍可手动跳过去
-  function isHidden(i) {
-    var s = state.slides[i];
-    return !!(s && s.getAttribute("data-hidden"));
+  // 只看 section 起始标签上的 data-hidden，正文里出现同样的字不算
+  function pageHidden(html) {
+    var end = html.indexOf(">");
+    return end > 0 && html.slice(0, end).indexOf("data-hidden") >= 0;
   }
 
-  function step(from, dir) {
-    for (var i = from + dir; i >= 0 && i < state.slides.length; i += dir) {
-      if (!isHidden(i)) return i;
-    }
-    return -1;
+  // 放映页还开着就持续报个心跳；标签页被直接关掉时，服务端 70 秒后自己落下「演示中」
+  function heartbeat() {
+    window.setInterval(function () {
+      if (document.hidden) return;
+      post("/api/remote", { action: "ping" }).catch(function () {});
+    }, 25000);
   }
 
   // 打开就把遥控指到这份 deck，手机端立刻跟过来
@@ -186,8 +184,8 @@
     els.body.scrollTop = 0;
 
     els.count.textContent = (state.cur + 1) + " / " + n;
-    els.prev.disabled = step(state.cur, -1) < 0;
-    els.next.disabled = step(state.cur, 1) < 0;
+    els.prev.disabled = state.cur === 0;
+    els.next.disabled = state.cur === n - 1;
     els.progress.style.width = ((state.cur + 1) / n * 100) + "%";
 
     renderNotes();
@@ -201,13 +199,13 @@
   }
 
   function next() {
-    var to = step(state.cur, 1);
-    if (to >= 0) goto(to);
+    if (state.cur >= state.slides.length - 1) return;
+    goto(state.cur + 1);
   }
 
   function prev() {
-    var to = step(state.cur, -1);
-    if (to >= 0) goto(to);
+    if (state.cur <= 0) return;
+    goto(state.cur - 1);
   }
 
   // 一页装不下时给个提示，免得以为下面还有一页
@@ -233,12 +231,10 @@
     els.overviewGrid.innerHTML = state.slides.map(function (slide, i) {
       var h = slide.querySelector("h1, h2, h3");
       var label = h ? String(h.textContent || "").trim().slice(0, 30) : "";
-      var hidden = slide.getAttribute("data-hidden");
-      return '<button type="button" class="thumb' + (hidden ? " is-hidden" : "") +
-        '" data-thumb="' + i + '">' +
+      return '<button type="button" class="thumb" data-thumb="' + i + '">' +
         '<div class="thumb-frame"><div class="thumb-canvas">' + slide.outerHTML + "</div></div>" +
         '<span class="thumb-no">' + pad(i + 1) + "</span>" +
-        '<span class="thumb-title">' + esc(label) + (hidden ? " · 隐藏" : "") + "</span></button>";
+        '<span class="thumb-title">' + esc(label) + "</span></button>";
     }).join("");
 
     // 缩略图里的 id 会和外层重复，去掉
@@ -387,6 +383,11 @@
 
   window.addEventListener("resize", relayoutThumbs);
 
+  // 关掉放映页就把「演示中」落下来；keepalive 保证跳转时也能发出去
+  window.addEventListener("pagehide", function () {
+    post("/api/remote", { action: "close" }, { keepalive: true });
+  });
+
   document.addEventListener("keydown", function (e) {
     if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
 
@@ -401,12 +402,10 @@
       prev();
     } else if (key === "Home") {
       e.preventDefault();
-      var first = step(-1, 1);
-      goto(first < 0 ? 0 : first);
+      goto(0);
     } else if (key === "End") {
       e.preventDefault();
-      var last = step(n, -1);
-      goto(last < 0 ? n - 1 : last);
+      goto(n - 1);
     } else if (key === "o" || key === "O") {
       e.preventDefault();
       els.overview.hidden ? openOverview() : closeOverview();

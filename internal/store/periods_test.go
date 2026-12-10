@@ -81,3 +81,59 @@ func TestEnsurePeriodsRespectsPause(t *testing.T) {
 		t.Fatalf("expected 1..4 upcoming periods, got %d", n)
 	}
 }
+
+// 组会按课题分开排：每个课题各自补齐未来时段。
+func TestEnsurePeriodsPerProject(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	_, _ = st.DB.Exec(`DELETE FROM periods`)
+	_, _ = st.DB.Exec(`INSERT INTO projects(id,name,stage,role,progress,created_at) VALUES
+		('p1','课题一','','',0,''),('p2','课题二','','',0,'')`)
+
+	if err := st.EnsurePeriods(); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []string{"p1", "p2"} {
+		var n int
+		_ = st.DB.QueryRow(`SELECT COUNT(*) FROM periods WHERE project_id=?`, pid).Scan(&n)
+		if n == 0 || n > 4 {
+			t.Fatalf("%s should get 1..4 periods, got %d", pid, n)
+		}
+	}
+	var stray int
+	_ = st.DB.QueryRow(`SELECT COUNT(*) FROM periods WHERE COALESCE(project_id,'')=''`).Scan(&stray)
+	if stray != 0 {
+		t.Fatalf("periods should belong to a project, got %d shared", stray)
+	}
+}
+
+// 老库里的共用时段一次性归到第一个课题。
+func TestMigrateSharedPeriodsToFirstProject(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	_ = st.SetSetting("periods_project_migrated", "")
+	_, _ = st.DB.Exec(`DELETE FROM periods`)
+	_, _ = st.DB.Exec(`INSERT INTO periods(id,project_id,label,at,state) VALUES
+		('m_old','','旧组会','2026-12-10','upcoming')`)
+	_, _ = st.DB.Exec(`INSERT INTO projects(id,name,stage,role,progress,created_at)
+		VALUES('p9','预设课题','','',0,'')`)
+
+	if err := st.EnsurePeriods(); err != nil {
+		t.Fatal(err)
+	}
+	var pid string
+	_ = st.DB.QueryRow(`SELECT project_id FROM periods WHERE id='m_old'`).Scan(&pid)
+	if pid != "p9" {
+		t.Fatalf("old period should move to the first project, got %q", pid)
+	}
+}

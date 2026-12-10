@@ -31,14 +31,18 @@ RD.views.tasks = function(){
         <div>
           <div class="col-head"><span class="t">${c.t}</span><span class="n">${list.length}</span></div>
           <div class="col">
-            ${list.map(t => `
+            ${list.map(t => {
+              const meet = (D.MEETINGS || []).find(m => m.id === t.period_id);
+              return `
               <div class="tcard ${t.status === 'done' ? 'is-done' : ''}" onclick="RD.util.toggleTask('${t.id}')">
                 <div class="tt">${U.esc(t.title)}</div>
                 <div class="tm">
                   <span class="chip is-line">${U.esc(t.tag)}</span>
+                  ${meet ? `<span class="chip">组会 ${meet.date.slice(5)}</span>` : ''}
                   <span class="due ${U.dueMeta(t).cls}">${U.dueMeta(t).text}</span>
                 </div>
-              </div>`).join('') || '<div class="empty" style="padding:20px 0">空</div>'}
+              </div>`;
+            }).join('') || '<div class="empty" style="padding:20px 0">空</div>'}
           </div>
         </div>`;
       }).join('')}

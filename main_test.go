@@ -137,6 +137,44 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("notes should carry body text: %d %s", codeNotes, rawNotes)
 	}
 
+	// 课题不带截止日；任务默认挂到本课题下一次组会
+	_, proj, _ := call(http.MethodPost, "/api/projects", `{"name":"冒烟课题","stage":"实验"}`)
+	pid, _ := proj["id"].(string)
+	if pid == "" {
+		t.Fatalf("project create failed: %v", proj)
+	}
+	if _, ok := proj["due"]; ok {
+		t.Fatalf("project should not carry a deadline: %v", proj)
+	}
+
+	_, task, _ := call(http.MethodPost, "/api/tasks", `{"pid":"`+pid+`","title":"跑对照实验"}`)
+	if task["status"] != "doing" || task["period_id"] == "" || task["auto"] != true {
+		t.Fatalf("task should bind to the next meeting: %v", task)
+	}
+
+	_, boot2, _ := call(http.MethodGet, "/api/bootstrap", "")
+	meetings := boot2["meetings"].([]any)
+	if len(meetings) == 0 {
+		t.Fatal("project should get its own meetings")
+	}
+	periodID := meetings[0].(map[string]any)["id"].(string)
+	if code, _, raw := call(http.MethodPost, "/api/meetings/"+periodID+"/attach",
+		`{"kind":"task","id":"`+task["id"].(string)+`"}`); code != 200 {
+		t.Fatalf("attach task: %d %s", code, raw)
+	}
+
+	// 放映心跳：open 亮，close 灭但保留 deck 给手机端
+	_, dk, _ := call(http.MethodPost, "/api/decks", `{"pid":"`+pid+`","name":"冒烟演示"}`)
+	deckID, _ := dk["id"].(string)
+	_, r1, _ := call(http.MethodPost, "/api/remote", `{"action":"open","deck_id":"`+deckID+`","page":1}`)
+	if r1["presenting"] != true {
+		t.Fatalf("open should mark presenting: %v", r1)
+	}
+	_, r2, _ := call(http.MethodPost, "/api/remote", `{"action":"close"}`)
+	if r2["presenting"] != false || r2["deck_id"] != deckID {
+		t.Fatalf("close should stop presenting but keep the deck: %v", r2)
+	}
+
 	// 组会安排可配置：默认周一/周四，设置后能读回
 	call(http.MethodPost, "/api/settings", `{"meeting_days":"1,4","meeting_hour":"14:00"}`)
 	_, cfg, _ := call(http.MethodGet, "/api/settings", "")
@@ -159,6 +197,10 @@ func TestSmoke(t *testing.T) {
 		{"/assets/js/views/settings.js", "s-smtp-pass"},
 		{"/assets/js/views/settings.js", "saveMeeting"},
 		{"/assets/js/views/notes.js", "RD.views.notes"},
+		{"/assets/js/views/meetings.js", "openMeeting"},
+		{"/assets/js/views/meetings.js", "attachMeeting"},
+		{"/assets/js/views/decks.js", "跳到遥控器"},
+		{"/assets/js/views/tasks.js", "组会 "},
 		{"/notes", "views/notes.js"},
 		{"/assets/js/views/notes.js", "noteEditorFor"},
 		{"/desktop/overlay.js", "s.device"},
@@ -168,12 +210,17 @@ func TestSmoke(t *testing.T) {
 		{"/assets/css/deck.css", ".box > :first-child"},
 		{"/edit", `data-act="hide"`},
 		{"/assets/js/edit.js", "toggleHide"},
-		{"/assets/js/present.js", "data-hidden"},
-		{"/assets/css/present.css", ".thumb.is-hidden"},
+		{"/assets/js/present.js", "pageHidden"},
+		{"/assets/js/present.js", "action: \"ping\""},
 	} {
 		code, _, raw := call(http.MethodGet, c.path, "")
 		if code != 200 || !strings.Contains(raw, c.want) {
 			t.Fatalf("%s: missing %s (status %d)", c.path, c.want, code)
 		}
+	}
+
+	// 课题页不再显示截止日
+	if _, _, raw := call(http.MethodGet, "/assets/js/views/projects.js", ""); strings.Contains(raw, "p.due") {
+		t.Fatal("projects page should not show a deadline")
 	}
 }

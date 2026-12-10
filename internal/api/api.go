@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/upload", s.handleTicketUpload)
 	mux.HandleFunc("GET /api/meetings/{id}/archive", s.handlePeriodArchive)
 	mux.HandleFunc("POST /api/meetings/{id}/state", s.handlePeriodState)
+	mux.HandleFunc("POST /api/meetings/{id}/attach", s.handlePeriodAttach)
 
 	// 钩子安装器（公开下载，脚本里没有密钥）
 	mux.HandleFunc("GET /install.sh", s.handleAsset)
@@ -359,6 +360,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 		Due   string `json:"due"`
 		Tag   string `json:"tag"`
+		Bind  *bool  `json:"bind"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
@@ -372,7 +374,9 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "缺少课题")
 		return
 	}
-	t, err := s.st.CreateTask(body.PID, body.Title, body.Due, body.Tag)
+	// 默认挂到本课题下一次组会：截止日跟着组会走，组会开完自动收尾
+	bind := body.Bind == nil || *body.Bind
+	t, err := s.st.CreateTask(body.PID, body.Title, body.Due, body.Tag, bind)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -388,7 +392,6 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Stage string `json:"stage"`
 		Role  string `json:"role"`
-		Due   string `json:"due"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
@@ -398,12 +401,14 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "名称不能为空")
 		return
 	}
-	p, err := s.st.CreateProject(body.Name, body.Stage, body.Role, body.Due)
+	p, err := s.st.CreateProject(body.Name, body.Stage, body.Role)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.st.AddActivity("edit", p.Name, "新建课题", "Web")
+	// 新课题也要有自己的组会排期
+	_ = s.st.EnsurePeriods()
 	s.hub.Broadcast("projects")
 	writeJSON(w, http.StatusOK, p)
 }
@@ -599,7 +604,39 @@ func (s *Server) handlePeriodState(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// 这次组会不开了：挂在上面的任务顺延到同课题的下一次
+	if body.State == "skipped" || body.State == "paused" {
+		if err := s.st.RolloverTasks(id); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.hub.Broadcast("tasks")
+	}
 	s.hub.Broadcast("meetings")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handlePeriodAttach 把 deck / 任务 / 文件挂到某次组会。
+func (s *Server) handlePeriodAttach(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if body.ID == "" {
+		writeErr(w, http.StatusBadRequest, "缺少 id")
+		return
+	}
+	if err := s.st.AttachToPeriod(body.Kind, body.ID, id); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.Broadcast("meetings")
+	s.hub.Broadcast(body.Kind + "s")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -713,7 +750,10 @@ func (s *Server) handleRemote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.hub.Broadcast("remote")
+	// 心跳不算状态变化，不用叫醒所有页面
+	if body.Action != "ping" {
+		s.hub.Broadcast("remote")
+	}
 	writeJSON(w, http.StatusOK, remote)
 }
 

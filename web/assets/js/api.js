@@ -70,11 +70,12 @@ RD.api = (function(){
     return isJSON ? res.json() : res.text();
   }
 
-  function post(url, body){
+  function post(url, body, opts){
     return req(url, {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(body || {})
+      body: JSON.stringify(body || {}),
+      keepalive: !!(opts && opts.keepalive)
     });
   }
 

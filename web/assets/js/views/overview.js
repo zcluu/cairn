@@ -11,7 +11,8 @@ RD.views.overview = function(){
   const today = open.filter(t => t.due === U.today() || t.late);
   const pct   = Math.round(done.length / Math.max(1, done.length + open.length) * 100);
 
-  const next = D.MEETINGS.find(m => m.state === 'upcoming');
+  const next = D.MEETINGS.find(m => m.state === 'upcoming' && (!m.pid || !p.id || m.pid === p.id));
+  const hour = (D.MEETING && D.MEETING.hour) || '14:00';
   const nextDays = next ? U.daysUntil(next.date) : null;
 
   const working = D.SESSIONS.filter(s => s.state === 'work' || s.state === 'wait');
@@ -22,7 +23,7 @@ RD.views.overview = function(){
 
     <div class="hero">
       <div class="hero-main">
-        <div class="hero-kicker">${U.esc(p.stage)} · 距结题 ${U.daysUntil(p.due)} 天</div>
+        <div class="hero-kicker">${U.esc(p.stage)} · ${U.esc(p.role || '主研')}</div>
         <div class="hero-title">${U.esc(p.name)}</div>
         <div class="hero-meta">
           <span>我的角色：${U.esc(p.role || '负责人')}</span>
@@ -53,7 +54,7 @@ RD.views.overview = function(){
       <div class="metric">
         <div class="metric-label">下次组会</div>
         <div class="metric-value">${next ? Math.max(0, nextDays) : '—'}<small>${next ? '天后' : ''}</small></div>
-        <div class="metric-sub">${next ? U.md(next.date) + ' ' + U.weekday(next.date) + ' 19:00' : '未安排'}</div>
+        <div class="metric-sub">${next ? U.md(next.date) + ' ' + U.weekday(next.date) + ' ' + hour : '未安排'}</div>
       </div>
       <div class="metric">
         <div class="metric-label">Agent 会话</div>
@@ -132,7 +133,7 @@ RD.views.overview = function(){
             <div class="period-card">
               <div class="period-label">${U.esc(next.label)} · 即将开始</div>
               <div class="countdown"><span class="cd-num">${Math.max(0, nextDays)}</span><span class="cd-unit">天后</span></div>
-              <div class="cd-when">${next.date} ${U.weekday(next.date)} 19:00</div>
+              <div class="cd-when">${next.date} ${U.weekday(next.date)} ${hour}</div>
               <div style="display:flex;gap:8px;margin-top:12px">
                 <a class="btn is-mini" href="/meetings">看材料</a>
                 <button class="btn is-mini is-ghost" onclick="RD.ui.digest('meeting')">生成摘要</button>

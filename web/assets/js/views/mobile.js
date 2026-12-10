@@ -57,7 +57,9 @@ function mobileRemote(){
 function mobileStatus(){
   const U = RD.util, D = RD.data;
   const open = D.TASKS.filter(t => t.pid === RD.state.proj && t.status !== 'done').slice(0, 3);
-  const next = D.MEETINGS.find(m => m.state === 'upcoming');
+  const next = D.MEETINGS.find(m => m.state === 'upcoming' &&
+    (!m.pid || !RD.state.proj || m.pid === RD.state.proj));
+  const hour = (D.MEETING && D.MEETING.hour) || '14:00';
 
   return `
   <div class="m-pad">
@@ -72,7 +74,7 @@ function mobileStatus(){
     <div class="m-countdown">
       <div class="m-label">下次组会</div>
       <div class="m-cd"><b>${next ? Math.max(0, U.daysUntil(next.date)) : '—'}</b><span>天后</span></div>
-      <div class="m-sub">${next ? next.date + ' ' + U.weekday(next.date) + ' 19:00' : '未安排'}</div>
+      <div class="m-sub">${next ? next.date + ' ' + U.weekday(next.date) + ' ' + hour : '未安排'}</div>
     </div>
 
     <div class="m-label" style="margin-top:18px">今日待办</div>

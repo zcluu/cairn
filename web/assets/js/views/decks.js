@@ -54,9 +54,9 @@ function deckList(){
           <div class="deck-meta">
             <span>${d.pages} 页</span><span>·</span>
             <span>${d.date.slice(5)}</span>
-            ${R.deck_id === d.id
+            ${(R.presenting && R.deck_id === d.id)
               ? `<span class="badge is-green" style="margin-left:auto">演示中 · 第 ${R.page} 页</span>`
-              : (d.note ? `<span class="badge is-amber" style="margin-left:auto">${U.esc(d.note)}</span>` : '')}
+              : ''}
           </div>
         </div>
       </div>`).join('')}
@@ -150,12 +150,18 @@ function openDeck(id){
   const d = RD.data.DECKS.find(x => x.id === id);
   if (!d) return;
 
+  const R = RD.data.REMOTE || {};
+  const live = R.presenting && R.deck_id === d.id;
+
   RD.ui.modal(`
     <div class="modal-head">
       <div class="panel-title">${U.esc(d.name)}</div>
       <span class="badge">${d.pages} 页</span>
+      ${live ? `<span class="badge is-green">演示中 · 第 ${R.page} 页</span>` : ''}
       <div class="panel-actions">
-        ${RD.api.isDesktop() ? '' : '<a class="btn is-mini" href="/mobile">遥控</a>'}
+        ${live
+          ? '<a class="btn is-mini is-primary" href="/mobile">跳到遥控器</a>'
+          : (RD.api.isDesktop() ? '' : '<a class="btn is-mini" href="/mobile">遥控</a>')}
         <a class="btn is-mini" href="/present?id=${d.id}" target="_parent">放映</a>
         <a class="btn is-mini is-primary" href="/edit?id=${d.id}">打开编辑</a>
         <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>

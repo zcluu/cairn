@@ -8,7 +8,6 @@ type Project struct {
 	Stage    string `json:"stage"`
 	Role     string `json:"role"`
 	Progress int    `json:"progress"`
-	Due      string `json:"due"`
 }
 
 type Task struct {
@@ -22,6 +21,8 @@ type Task struct {
 	Detail   string `json:"detail"`
 	Late     bool   `json:"late"`
 	Archived bool   `json:"archived"`
+	PeriodID string `json:"period_id"` // 挂在哪次组会
+	Auto     bool   `json:"auto"`      // 截止时间跟着组会走
 }
 
 // Note 是任务的一条进展记录。
@@ -42,6 +43,7 @@ type Reminder struct {
 
 type Meeting struct {
 	ID    string   `json:"id"`
+	PID   string   `json:"pid"` // 归属课题；空表示所有课题共用
 	Date  string   `json:"date"`
 	Label string   `json:"label"`
 	Items []string `json:"items"`
@@ -56,12 +58,13 @@ type MeetingConfig struct {
 }
 
 type Deck struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Pages int    `json:"pages"`
-	Rev   int    `json:"rev"`
-	Date  string `json:"date"`
-	Note  string `json:"note"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Pages    int    `json:"pages"`
+	Rev      int    `json:"rev"`
+	Date     string `json:"date"`
+	Note     string `json:"note"`
+	PeriodID string `json:"period_id"`
 }
 
 // DeckPage 是编辑器里的一页：一整段 <section class="slide"> 的 HTML 加讲稿。
@@ -111,14 +114,15 @@ type Journal struct {
 }
 
 type File struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Kind  string `json:"kind"`
-	Size  string `json:"size"`
-	From  string `json:"from"`
-	Mount string `json:"mount"`
-	Date  string `json:"date"`
-	URL   string `json:"url"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Size     string `json:"size"`
+	From     string `json:"from"`
+	Mount    string `json:"mount"`
+	Date     string `json:"date"`
+	URL      string `json:"url"`
+	PeriodID string `json:"period_id"`
 }
 
 type Output struct {
@@ -173,7 +177,8 @@ type Remote struct {
 	Deck    string `json:"deck"`
 	Page    int    `json:"page"`
 	Pages   int    `json:"pages"`
-	From    string `json:"from"` // 最后一次翻页的来源端 id，避免放映页跟随自己的旧响应
+	From    string `json:"from"`       // 最后一次翻页的来源端 id，避免放映页跟随自己的旧响应
+	Presenting bool `json:"presenting"` // 真有放映页在心跳；关掉后自动落下来
 
 	Note    string `json:"note"`
 	Eyebrow string `json:"eyebrow"`

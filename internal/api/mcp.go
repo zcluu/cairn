@@ -29,6 +29,7 @@ const mcpGuide = `这是 Cairn，个人科研工作台。工具统一按「类�
 
 常用流程：
 - 用户口述一件事 → task_create（有明确时间点用 reminder_create）
+- task_create 不填 due → 自动挂到本课题下一次组会，组会开完自动标记完成
 - 汇报进展 → task_note_add，不要改状态
 - 开始做 / 做完了 → task_update(status=doing/done)
 - 记组会日志 → note_append（可传 period_id 挂到某次组会），再用 note_list 看

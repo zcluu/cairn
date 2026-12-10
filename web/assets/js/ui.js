@@ -201,16 +201,22 @@ RD.ui = (function(){
         <div class="field"><div class="field-label">课题</div>
           <div class="field-ctl"><select class="inp" id="f-pid">${opts}</select></div></div>
         <div class="field"><div class="field-label">截止日</div>
-          <div class="field-ctl"><input class="inp" id="f-due" type="date" value="${RD.util.today()}"></div></div>
+          <div class="field-ctl"><input class="inp" id="f-due" type="date" value="${RD.util.today()}" disabled></div></div>
+        <div class="field"><div class="field-label">组会</div>
+          <div class="field-ctl">
+            <label class="small muted" style="display:flex;align-items:center;gap:6px">
+              <input type="checkbox" id="f-bind" checked
+                onchange="RD.util.$('#f-due').disabled = this.checked">
+              挂到本课题下一次组会（截止日跟着组会走）
+            </label>
+          </div></div>
         <div class="field"><div class="field-label">标签</div>
           <div class="field-ctl"><input class="inp" id="f-tag" placeholder="实验 / 写作 / 组会"></div></div>`,
       project: `
         <div class="field"><div class="field-label">名称</div>
           <div class="field-ctl"><input class="inp" id="f-name" placeholder="课题名称"></div></div>
         <div class="field"><div class="field-label">阶段</div>
-          <div class="field-ctl"><input class="inp" id="f-stage" placeholder="调研 / 实验 / 撰写"></div></div>
-        <div class="field"><div class="field-label">截止日</div>
-          <div class="field-ctl"><input class="inp" id="f-due" type="date"></div></div>`,
+          <div class="field-ctl"><input class="inp" id="f-stage" placeholder="调研 / 实验 / 撰写"></div></div>`,
       deck: `
         <div class="field"><div class="field-label">名称</div>
           <div class="field-ctl"><input class="inp" id="f-name" placeholder="例如：第 13 次组会汇报"></div></div>
@@ -242,11 +248,16 @@ RD.ui = (function(){
       if (type === 'task'){
         const title = val('#f-title');
         if (!title) return toast('标题不能为空');
-        await RD.api.createTask({pid: val('#f-pid'), title, due: val('#f-due'), tag: val('#f-tag')});
+        const bindEl = RD.util.$('#f-bind');
+        const bind = bindEl ? bindEl.checked : true;
+        await RD.api.createTask({
+          pid: val('#f-pid'), title, tag: val('#f-tag'),
+          due: bind ? '' : val('#f-due'), bind
+        });
       } else if (type === 'project'){
         const name = val('#f-name');
         if (!name) return toast('名称不能为空');
-        await RD.api.createProject({name, stage: val('#f-stage'), due: val('#f-due')});
+        await RD.api.createProject({name, stage: val('#f-stage')});
       } else {
         const name = val('#f-name');
         if (!name) return toast('名称不能为空');

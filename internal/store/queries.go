@@ -55,26 +55,21 @@ func (s *Store) Bootstrap() (*model.Bootstrap, error) {
 	return b, nil
 }
 
-// Remote 读取遥控状态；deck 失效时回落到最近更新的那份。
+// Remote 读取遥控状态。deck 失效时清空，不回落到最近更新的那份——
+// 否则列表页会把「最近改过的 deck」误当成正在放映。
 func (s *Store) Remote() model.Remote {
 	var r model.Remote
 	r.DeckID = s.Setting("remote_deck", "")
 	r.From = s.Setting("remote_from", "")
-	if err := s.DB.QueryRow(`SELECT name FROM decks WHERE id=?`, r.DeckID).Scan(&r.Deck); err != nil {
-		r.DeckID, r.Deck = "", ""
-	}
-	if r.DeckID == "" {
-		var id, name, note string
-		if err := s.DB.QueryRow(`SELECT id,name,COALESCE(note,'') FROM decks ORDER BY updated_at DESC LIMIT 1`).
-			Scan(&id, &name, &note); err == nil {
-			r.DeckID, r.Deck, r.Note = id, name, note
-		}
-	}
 	if r.DeckID != "" {
 		var note string
-		s.DB.QueryRow(`SELECT COALESCE(note,'') FROM decks WHERE id=?`, r.DeckID).Scan(&note)
-		r.Note = note
-		s.DB.QueryRow(`SELECT COUNT(*) FROM deck_pages WHERE deck_id=?`, r.DeckID).Scan(&r.Pages)
+		if err := s.DB.QueryRow(`SELECT name,COALESCE(note,'') FROM decks WHERE id=?`, r.DeckID).
+			Scan(&r.Deck, &note); err != nil {
+			r.DeckID, r.Deck = "", ""
+		} else {
+			r.Note = note
+			s.DB.QueryRow(`SELECT COUNT(*) FROM deck_pages WHERE deck_id=?`, r.DeckID).Scan(&r.Pages)
+		}
 	}
 	if r.Pages < 1 {
 		r.Pages = 1
@@ -85,6 +80,13 @@ func (s *Store) Remote() model.Remote {
 	}
 	if r.Page > r.Pages {
 		r.Page = r.Pages
+	}
+	// 放映心跳：70 秒内没有 ping 就认为放映页已经关了（直接关标签页也能落下来）
+	if s.Setting("remote_live", "0") == "1" {
+		var at int64
+		if _, err := fmt.Sscanf(s.Setting("remote_at", "0"), "%d", &at); err == nil {
+			r.Presenting = time.Now().Unix()-at < 70
+		}
 	}
 	// 当前页的标题与导语，手机端预览直接用，不用再拉一次页面
 	var html string
@@ -140,9 +142,17 @@ func stripTags(s string) string {
 }
 
 // SetRemote 处理上一页/下一页/跳页，越界就夹住，返回最新状态。
+// close 只关掉「正在放映」标记，保留 deck 方便手机端下次继续控制；
+// ping 是放映页的心跳，只续时间。
 func (s *Store) SetRemote(action string, page int, deckID, from string) (model.Remote, error) {
 	r := s.Remote()
+	live := "1"
 	switch action {
+	case "close":
+		live = "0"
+		r.Page = 1
+	case "ping":
+		// 只续心跳，不动页码
 	case "next":
 		r.Page++
 	case "prev":
@@ -178,8 +188,19 @@ func (s *Store) SetRemote(action string, page int, deckID, from string) (model.R
 	if err := s.SetSetting("remote_page", fmt.Sprintf("%d", r.Page)); err != nil {
 		return r, err
 	}
-	if err := s.SetSetting("remote_from", from); err != nil {
+	// 心跳不改来源：不然放映页自己的 from 会被清掉，SSE 里认不出自己
+	if action != "ping" {
+		if err := s.SetSetting("remote_from", from); err != nil {
+			return r, err
+		}
+	}
+	if err := s.SetSetting("remote_live", live); err != nil {
 		return r, err
+	}
+	if live == "1" {
+		if err := s.SetSetting("remote_at", fmt.Sprintf("%d", time.Now().Unix())); err != nil {
+			return r, err
+		}
 	}
 	return s.Remote(), nil
 }
@@ -196,7 +217,7 @@ func agentState(list []model.Session) string {
 }
 
 func (s *Store) Projects() ([]model.Project, error) {
-	rows, err := s.DB.Query(`SELECT id,name,stage,role,progress,due FROM projects ORDER BY due`)
+	rows, err := s.DB.Query(`SELECT id,name,stage,role,progress FROM projects ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +225,7 @@ func (s *Store) Projects() ([]model.Project, error) {
 	out := []model.Project{}
 	for rows.Next() {
 		var p model.Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Stage, &p.Role, &p.Progress, &p.Due); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Stage, &p.Role, &p.Progress); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -218,12 +239,17 @@ func (s *Store) Tasks() ([]model.Task, error) { return s.tasks(false) }
 func (s *Store) TasksAll() ([]model.Task, error) { return s.tasks(true) }
 
 func (s *Store) tasks(includeArchived bool) ([]model.Task, error) {
+	// 组会开完就自动收尾：跟着组会走的任务，挂的时段已经过去就标记完成。
+	if err := s.closePastMeetingTasks(); err != nil {
+		return nil, err
+	}
 	where := "WHERE COALESCE(archived,0)=0"
 	if includeArchived {
 		where = ""
 	}
 	rows, err := s.DB.Query(`SELECT id,project_id,title,status,due,tag,
-		COALESCE(priority,1),COALESCE(detail,''),COALESCE(archived,0)
+		COALESCE(priority,1),COALESCE(detail,''),COALESCE(archived,0),
+		COALESCE(period_id,''),COALESCE(auto,0)
 		FROM tasks ` + where + ` ORDER BY status, due`)
 	if err != nil {
 		return nil, err
@@ -233,12 +259,13 @@ func (s *Store) tasks(includeArchived bool) ([]model.Task, error) {
 	out := []model.Task{}
 	for rows.Next() {
 		var t model.Task
-		var archived int
+		var archived, auto int
 		if err := rows.Scan(&t.ID, &t.PID, &t.Title, &t.Status, &t.Due, &t.Tag,
-			&t.Priority, &t.Detail, &archived); err != nil {
+			&t.Priority, &t.Detail, &archived, &t.PeriodID, &auto); err != nil {
 			return nil, err
 		}
 		t.Archived = archived == 1
+		t.Auto = auto == 1
 		t.Late = t.Status != "done" && t.Due != "" && t.Due < today
 		out = append(out, t)
 	}
@@ -247,7 +274,7 @@ func (s *Store) tasks(includeArchived bool) ([]model.Task, error) {
 
 func (s *Store) Meetings() ([]model.Meeting, error) {
 	// 日期升序：前端「下一次」取第一个 upcoming 就是最近的，不是最远的。
-	rows, err := s.DB.Query(`SELECT id,label,at,state FROM periods ORDER BY at ASC`)
+	rows, err := s.DB.Query(`SELECT id,COALESCE(project_id,''),label,at,state FROM periods ORDER BY at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +282,7 @@ func (s *Store) Meetings() ([]model.Meeting, error) {
 	out := []model.Meeting{}
 	for rows.Next() {
 		var m model.Meeting
-		if err := rows.Scan(&m.ID, &m.Label, &m.Date, &m.State); err != nil {
+		if err := rows.Scan(&m.ID, &m.PID, &m.Label, &m.Date, &m.State); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -284,10 +311,11 @@ func (s *Store) Meetings() ([]model.Meeting, error) {
 }
 
 func (s *Store) periodItems(periodID string) []string {
-	var decks, logs, files int
+	var decks, logs, files, tasks int
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM decks WHERE period_id=?`, periodID).Scan(&decks)
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM notes WHERE period_id=?`, periodID).Scan(&logs)
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM files WHERE period_id=?`, periodID).Scan(&files)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM tasks WHERE period_id=? AND COALESCE(archived,0)=0`, periodID).Scan(&tasks)
 
 	items := []string{}
 	if decks > 0 {
@@ -295,6 +323,9 @@ func (s *Store) periodItems(periodID string) []string {
 	}
 	if logs > 0 {
 		items = append(items, fmt.Sprintf("日志 %d 篇", logs))
+	}
+	if tasks > 0 {
+		items = append(items, fmt.Sprintf("任务 %d 项", tasks))
 	}
 	if files > 0 {
 		items = append(items, fmt.Sprintf("附件 %d 个", files))
@@ -304,7 +335,7 @@ func (s *Store) periodItems(periodID string) []string {
 
 func (s *Store) Decks() ([]model.Deck, error) {
 	rows, err := s.DB.Query(`SELECT id,name,pages,rev,COALESCE(note,''),
-		COALESCE(deck_date,''), updated_at FROM decks ORDER BY updated_at DESC`)
+		COALESCE(deck_date,''), updated_at, COALESCE(period_id,'') FROM decks ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +344,7 @@ func (s *Store) Decks() ([]model.Deck, error) {
 	for rows.Next() {
 		var d model.Deck
 		var deckDate, upd string
-		if err := rows.Scan(&d.ID, &d.Name, &d.Pages, &d.Rev, &d.Note, &deckDate, &upd); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &d.Pages, &d.Rev, &d.Note, &deckDate, &upd, &d.PeriodID); err != nil {
 			return nil, err
 		}
 		// 汇报日期优先，没填就用最后更新时间
@@ -400,7 +431,7 @@ func (s *Store) EventByID(id int64) (*model.Event, error) {
 }
 
 func (s *Store) Files() ([]model.File, error) {
-	rows, err := s.DB.Query(`SELECT id,name,kind,size,mount,source,created_at FROM files ORDER BY created_at DESC`)
+	rows, err := s.DB.Query(`SELECT id,name,kind,size,mount,source,created_at,COALESCE(period_id,'') FROM files ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +440,7 @@ func (s *Store) Files() ([]model.File, error) {
 	for rows.Next() {
 		var f model.File
 		var at string
-		if err := rows.Scan(&f.ID, &f.Name, &f.Kind, &f.Size, &f.Mount, &f.From, &at); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &f.Kind, &f.Size, &f.Mount, &f.From, &at, &f.PeriodID); err != nil {
 			return nil, err
 		}
 		f.Date = relTime(at)
@@ -516,24 +547,37 @@ func (s *Store) DeckName(id string) string {
 	return name
 }
 
-func (s *Store) CreateTask(pid, title, due, tag string) (*model.Task, error) {
+// CreateTask 新建任务。bind=true 时挂到本课题下一次组会：
+// 截止日跟着组会走，状态直接算进行中；组会开完会自动收尾。
+func (s *Store) CreateTask(pid, title, due, tag string, bind bool) (*model.Task, error) {
 	id := NewID("t")
 	now := Now().Format(time.RFC3339)
-	if due == "" {
-		due = Today()
-	}
 	if tag == "" {
 		tag = "其他"
 	}
-	_, err := s.DB.Exec(`INSERT INTO tasks(id,project_id,title,status,due,tag,created_at,updated_at)
-		VALUES(?,?,?,'todo',?,?,?,?)`, id, pid, title, due, tag, now, now)
+	status := "todo"
+	periodID := ""
+	auto := 0
+	if bind {
+		if p, ok := s.NextPeriod(pid); ok {
+			periodID, due, auto, status = p.ID, p.Date, 1, "doing"
+		}
+	}
+	if due == "" {
+		due = Today()
+	}
+	_, err := s.DB.Exec(`INSERT INTO tasks(id,project_id,title,status,due,tag,period_id,auto,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`, id, pid, title, status, due, tag, periodID, auto, now, now)
 	if err != nil {
 		return nil, err
 	}
-	return &model.Task{ID: id, PID: pid, Title: title, Status: "todo", Due: due, Tag: tag}, nil
+	return &model.Task{
+		ID: id, PID: pid, Title: title, Status: status, Due: due, Tag: tag,
+		PeriodID: periodID, Auto: auto == 1,
+	}, nil
 }
 
-func (s *Store) CreateProject(name, stage, role, due string) (*model.Project, error) {
+func (s *Store) CreateProject(name, stage, role string) (*model.Project, error) {
 	id := NewID("p")
 	if stage == "" {
 		stage = "调研"
@@ -541,12 +585,12 @@ func (s *Store) CreateProject(name, stage, role, due string) (*model.Project, er
 	if role == "" {
 		role = "主研"
 	}
-	_, err := s.DB.Exec(`INSERT INTO projects(id,name,stage,role,progress,due,created_at)
-		VALUES(?,?,?,?,0,?,?)`, id, name, stage, role, due, Now().Format(time.RFC3339))
+	_, err := s.DB.Exec(`INSERT INTO projects(id,name,stage,role,progress,created_at)
+		VALUES(?,?,?,?,0,?)`, id, name, stage, role, Now().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
-	return &model.Project{ID: id, Name: name, Stage: stage, Role: role, Due: due}, nil
+	return &model.Project{ID: id, Name: name, Stage: stage, Role: role}, nil
 }
 
 func (s *Store) CreateDeck(pid, name string) (*model.Deck, error) {

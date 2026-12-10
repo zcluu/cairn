@@ -135,6 +135,8 @@ func (s *Store) migrate() error {
 		{"tasks", "priority", "INTEGER DEFAULT 1"},
 		{"tasks", "detail", "TEXT DEFAULT ''"},
 		{"tasks", "archived", "INTEGER DEFAULT 0"},
+		{"tasks", "period_id", "TEXT DEFAULT ''"},
+		{"tasks", "auto", "INTEGER DEFAULT 0"},
 		{"decks", "styles", "TEXT DEFAULT ''"},
 		{"decks", "deck_date", "TEXT DEFAULT ''"},
 		{"deck_revs", "snapshot", "TEXT DEFAULT ''"},
@@ -143,6 +145,10 @@ func (s *Store) migrate() error {
 	}
 	_, err := s.DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_external ON agent_sessions(tool,external_id) WHERE external_id<>''`)
 	if err != nil {
+		return err
+	}
+	// 依赖新列的索引放在补列之后建
+	if _, err := s.DB.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_period ON tasks(period_id)`); err != nil {
 		return err
 	}
 	if err := s.ensureRules(); err != nil {
