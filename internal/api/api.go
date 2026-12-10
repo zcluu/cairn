@@ -702,12 +702,13 @@ func (s *Server) handleRemote(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 		Page   int    `json:"page"`
 		DeckID string `json:"deck_id"`
+		From   string `json:"from"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	remote, err := s.st.SetRemote(body.Action, body.Page, body.DeckID)
+	remote, err := s.st.SetRemote(body.Action, body.Page, body.DeckID, body.From)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

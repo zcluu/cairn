@@ -42,6 +42,14 @@
     overviewBuilt: false
   };
 
+  // 防快速翻页来回跳：唯一来源标识 + 发布串行队列 + 本机静默窗。
+  // 移植自 PPTShow：连续翻页只发最后一页；自己发的同步不跟随；
+  // 本机刚翻过页时先不跟远端，等手停下来。
+  var clientID = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  var pubWant = 0;
+  var pubBusy = false;
+  var localAt = 0;
+
   var toastTimer = 0;
 
   function toast(msg, isErr) {
@@ -119,11 +127,31 @@
 
   // 打开就把遥控指到这份 deck，手机端立刻跟过来
   function claimDeck() {
-    post("/api/remote", { action: "open", deck_id: state.id, page: state.cur + 1 })
+    post("/api/remote", { action: "open", deck_id: state.id, page: state.cur + 1, from: clientID })
       .catch(function () {});
   }
 
   /* ------------------------------------------------------------ 翻页 */
+
+  // 连续翻页只发最后一次：不排队的话旧请求会乱序到达，服务端最后停在中间页。
+  function publish() {
+    pubWant = state.cur + 1;
+    if (!pubBusy) flushPublish();
+  }
+
+  function flushPublish() {
+    if (!pubWant) return;
+    var page = pubWant;
+    pubWant = 0;
+    pubBusy = true;
+    post("/api/remote", { action: "goto", page: page, from: clientID })
+      .then(function () { pubDone(); }, function () { pubDone(); });
+  }
+
+  function pubDone() {
+    pubBusy = false;
+    if (pubWant) flushPublish();
+  }
 
   function goto(i, opts) {
     opts = opts || {};
@@ -149,7 +177,8 @@
     checkCue();
 
     if (!opts.silent) {
-      post("/api/remote", { action: "goto", page: state.cur + 1 }).catch(function () {});
+      localAt = Date.now(); // 本机翻页时刻，SSE 同步时用它开静默窗
+      publish();
     }
   }
 
@@ -244,7 +273,12 @@
       es.addEventListener("change", function () {
         api("/api/remote").then(function (r) {
           if (!r || r.deck_id !== state.id) return;
-          if (r.page - 1 !== state.cur) goto(r.page - 1, { silent: true });
+          if (r.page - 1 === state.cur) return;
+          // 自己刚推上去的页：忽略，别被自己的旧响应拉回去。
+          if (r.from && r.from === clientID) return;
+          // 本机刚翻过页：先不跟远端，等手停下来再同步（不推进页码，稍后还会收到）
+          if (Date.now() - localAt < 500) return;
+          goto(r.page - 1, { silent: true });
         }).catch(function () {});
       });
       es.onerror = function () {

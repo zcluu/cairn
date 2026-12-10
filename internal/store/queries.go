@@ -59,6 +59,7 @@ func (s *Store) Bootstrap() (*model.Bootstrap, error) {
 func (s *Store) Remote() model.Remote {
 	var r model.Remote
 	r.DeckID = s.Setting("remote_deck", "")
+	r.From = s.Setting("remote_from", "")
 	if err := s.DB.QueryRow(`SELECT name FROM decks WHERE id=?`, r.DeckID).Scan(&r.Deck); err != nil {
 		r.DeckID, r.Deck = "", ""
 	}
@@ -139,7 +140,7 @@ func stripTags(s string) string {
 }
 
 // SetRemote 处理上一页/下一页/跳页，越界就夹住，返回最新状态。
-func (s *Store) SetRemote(action string, page int, deckID string) (model.Remote, error) {
+func (s *Store) SetRemote(action string, page int, deckID, from string) (model.Remote, error) {
 	r := s.Remote()
 	switch action {
 	case "next":
@@ -175,6 +176,9 @@ func (s *Store) SetRemote(action string, page int, deckID string) (model.Remote,
 		r.Page = pages
 	}
 	if err := s.SetSetting("remote_page", fmt.Sprintf("%d", r.Page)); err != nil {
+		return r, err
+	}
+	if err := s.SetSetting("remote_from", from); err != nil {
 		return r, err
 	}
 	return s.Remote(), nil

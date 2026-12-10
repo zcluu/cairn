@@ -173,6 +173,8 @@ type Remote struct {
 	Deck    string `json:"deck"`
 	Page    int    `json:"page"`
 	Pages   int    `json:"pages"`
+	From    string `json:"from"` // 最后一次翻页的来源端 id，避免放映页跟随自己的旧响应
+
 	Note    string `json:"note"`
 	Eyebrow string `json:"eyebrow"`
 	Title   string `json:"title"`
