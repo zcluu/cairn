@@ -410,8 +410,19 @@ def mcp_entries(cfgdir):
     }
 
 
-def mcp_install(path, cfgdir):
-    if not (cfgdir / "cairn_mcp.py").exists() or not (cfgdir / "cairn_key.py").exists():
+def mcp_config_path(harness, home=None):
+    """CodeBuddy 的 MCP 不读 settings.json，只认 .mcp.json / .codebuddy.json。"""
+    base = Path(home).expanduser() if home else Path.home()
+    if harness == "codebuddy":
+        return base / ".codebuddy" / ".mcp.json"
+    if harness == "claude":
+        return base / ".claude.json"
+    return None
+
+
+def mcp_install(cfgdir, harness, home=None):
+    path = mcp_config_path(harness, home)
+    if path is None or not (cfgdir / "cairn_mcp.py").exists() or not (cfgdir / "cairn_key.py").exists():
         return 0
     cfg = load_json(path)
     servers = cfg.get("mcpServers")
@@ -429,8 +440,9 @@ def mcp_install(path, cfgdir):
     return added
 
 
-def mcp_uninstall(path):
-    if not path.exists():
+def mcp_uninstall(harness, home=None):
+    path = mcp_config_path(harness, home)
+    if path is None or not path.exists():
         return 0
     cfg = load_json(path)
     servers = cfg.get("mcpServers")
@@ -517,7 +529,7 @@ def main(argv):
             n = toml_install(path, h) if HARNESS[h]["kind"] == "toml" else json_install(path, h)
             print(f"  {h:10} {'新增 %d 条' % n if n else '已装过，跳过'}  {path}")
             if HARNESS[h]["kind"] == "json":
-                m = mcp_install(path, cfgdir)
+                m = mcp_install(cfgdir, h, home)
                 if m:
                     print(f"  {'':10} 顺手注册了 {m} 个 MCP：cairn / cairn-key")
         print("\n装好了。新开一个会话就会上报状态；MCP 会从 hook.json 读令牌。")
@@ -536,7 +548,7 @@ def main(argv):
             total += n
             print(f"  {h:10} 移除 {n} 条  {path}")
             if HARNESS[h]["kind"] == "json":
-                m = mcp_uninstall(path)
+                m = mcp_uninstall(h, home)
                 if m:
                     print(f"  {'':10} 移除 {m} 个 MCP")
 
