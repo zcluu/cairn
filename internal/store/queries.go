@@ -357,7 +357,9 @@ func (s *Store) Sessions() ([]model.Session, error) {
 }
 
 func (s *Store) Events(limit int) ([]model.Event, error) {
-	rows, err := s.DB.Query(`SELECT id,text,cls,created_at FROM events ORDER BY created_at DESC LIMIT ?`, limit)
+	// Agent 调度心跳不是事件，人工日志已迁到 notes；两者都不进「科研动态」。
+	rows, err := s.DB.Query(`SELECT id,text,cls,created_at FROM events
+		WHERE kind NOT IN ('agent','log') ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -148,7 +149,52 @@ func (s *Store) migrate() error {
 		return err
 	}
 	// 按组会安排补齐未来时段（默认周一/周四 14:00）。历史时段不动。
-	return s.EnsurePeriods()
+	if err := s.EnsurePeriods(); err != nil {
+		return err
+	}
+	// 一次性把旧版记在 events 里的人工日志搬进 notes（不删旧行，可回溯）。
+	return s.migrateLogEvents()
+}
+
+// migrateLogEvents 把历史 log 事件搬到 notes 表。用 settings 标记保证只跑一次，
+// 旧事件行保留不删：万一迁移结果不对，原始数据还在。
+func (s *Store) migrateLogEvents() error {
+	if s.Setting("migrated_log_events", "") == "1" {
+		return nil
+	}
+	rows, err := s.DB.Query(`SELECT text,created_at FROM events WHERE kind='log' ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	type oldLog struct{ text, at string }
+	var old []oldLog
+	for rows.Next() {
+		var o oldLog
+		if err := rows.Scan(&o.text, &o.at); err != nil {
+			rows.Close()
+			return err
+		}
+		old = append(old, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, o := range old {
+		// 标题取第一行，正文保留全文。
+		title := o.text
+		if i := strings.IndexAny(o.text, "\r\n"); i > 0 {
+			title = o.text[:i]
+		}
+		if len([]rune(title)) > 60 {
+			title = string([]rune(title)[:60])
+		}
+		if _, err := s.DB.Exec(`INSERT INTO notes(period_id,title,content,created_at,updated_at) VALUES('',?,?,?,?)`,
+			title, o.text, o.at, o.at); err != nil {
+			return err
+		}
+	}
+	return s.SetSetting("migrated_log_events", "1")
 }
 
 // ensureRules 只在规则表为空时补上默认项，老库已有规则就不动。
