@@ -104,6 +104,40 @@ func TestCRUD(t *testing.T) {
 		t.Fatalf("deck delete: %d", code)
 	}
 
+	// 课题可以不绑：新建无课题任务、绑上再清空、演示同理
+	code, loose, _ := call(http.MethodPost, "/api/tasks", `{"title":"散任务"}`)
+	if code != 200 {
+		t.Fatalf("task without project: %d", code)
+	}
+	lid, _ := loose["id"].(string)
+	if code, _, _ := call(http.MethodPut, "/api/tasks/"+lid,
+		`{"project_id":"`+pid2+`"}`); code != 200 {
+		t.Fatalf("task bind project: %d", code)
+	}
+	if code, _, _ := call(http.MethodPut, "/api/tasks/"+lid,
+		`{"project_id":""}`); code != 200 {
+		t.Fatalf("task clear project: %d", code)
+	}
+	_, boot2, _ := call(http.MethodGet, "/api/bootstrap", "")
+	for _, raw := range boot2["tasks"].([]any) {
+		m := raw.(map[string]any)
+		if m["id"] == lid && m["pid"] != "" {
+			t.Fatalf("task project not cleared: %v", m)
+		}
+	}
+	call(http.MethodDelete, "/api/tasks/"+lid, "")
+
+	code, deck2, _ := call(http.MethodPost, "/api/decks", `{"name":"无课题演示"}`)
+	if code != 200 {
+		t.Fatalf("deck without project: %d", code)
+	}
+	did2, _ := deck2["id"].(string)
+	if code, _, _ := call(http.MethodPut, "/api/decks/"+did2+"/project",
+		`{"project_id":""}`); code != 200 {
+		t.Fatalf("deck clear project: %d", code)
+	}
+	call(http.MethodDelete, "/api/decks/"+did2, "")
+
 	// 课题：有任务时拒绝删除，清空后可删
 	_, task2, _ := call(http.MethodPost, "/api/tasks", `{"pid":"`+pid1+`","title":"占位任务","bind":false}`)
 	tid2, _ := task2["id"].(string)

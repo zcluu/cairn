@@ -191,9 +191,19 @@ RD.ui = (function(){
   }
 
   /* ------------------------------------------------------------ 新建表单 */
+  // 课题可以不绑：选中空值时，组会相关控件跟着失效
+  function newTaskPidChange(pid){
+    const bind = RD.util.$('#f-bind');
+    if (!bind) return;
+    const due = RD.util.$('#f-due');
+    bind.disabled = !pid;
+    if (!pid) bind.checked = false;
+    if (due) due.disabled = bind.checked;
+  }
+
   function openNew(type){
     const D = RD.data;
-    const opts = D.PROJECTS.map(p =>
+    const opts = '<option value="">不绑定课题</option>' + D.PROJECTS.map(p =>
       `<option value="${p.id}" ${p.id === RD.state.proj ? 'selected' : ''}>${RD.util.esc(p.name)}</option>`).join('');
 
     // 默认挂到本课题下一次组会，截止日直接显示那一场，省得用户自己算
@@ -205,7 +215,7 @@ RD.ui = (function(){
         <div class="field"><div class="field-label">标题</div>
           <div class="field-ctl"><input class="inp" id="f-title" placeholder="要做什么"></div></div>
         <div class="field"><div class="field-label">课题</div>
-          <div class="field-ctl"><select class="inp" id="f-pid">${opts}</select></div></div>
+          <div class="field-ctl"><select class="inp" id="f-pid" onchange="RD.ui.newTaskPidChange(this.value)">${opts}</select></div></div>
         <div class="field"><div class="field-label">截止日</div>
           <div class="field-ctl"><input class="inp" id="f-due" type="date" value="${bindDate}" disabled></div></div>
         <div class="field"><div class="field-label">组会</div>
@@ -245,6 +255,8 @@ RD.ui = (function(){
     setTimeout(() => {
       const first = RD.util.$('#f-title') || RD.util.$('#f-name');
       if (first) first.focus();
+      const pidSel = RD.util.$('#f-pid');
+      if (type === 'task' && pidSel) newTaskPidChange(pidSel.value);
     }, 40);
   }
 
@@ -313,5 +325,5 @@ RD.ui = (function(){
   }
 
   return {toast, open, close, modal, closeModal, digest, copyDigest,
-          openNew, submitNew, pickFile, init, filter, key, run};
+          openNew, submitNew, newTaskPidChange, pickFile, init, filter, key, run};
 })();

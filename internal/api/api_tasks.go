@@ -36,10 +36,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "标题不能为空")
 		return
 	}
-	if body.PID == "" {
-		writeErr(w, http.StatusBadRequest, "缺少课题")
-		return
-	}
+	// 课题可以不绑：不绑时不进组会排期，截止日也留空
 	// 默认挂到本课题下一次组会：截止日跟着组会走，组会开完自动收尾
 	bind := body.Bind == nil || *body.Bind
 	t, err := s.st.CreateTask(body.PID, body.Title, body.Due, body.Tag, bind)
@@ -184,10 +181,7 @@ func (s *Server) handleDeckProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body, 4<<10) {
 		return
 	}
-	if body.ProjectID == "" {
-		writeErr(w, http.StatusBadRequest, "缺少课题")
-		return
-	}
+	// 允许清空：project_id 为空表示不归到任何课题
 	if err := s.st.SetDeckProject(r.PathValue("id"), body.ProjectID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -206,10 +200,7 @@ func (s *Server) handleFileProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body, 4<<10) {
 		return
 	}
-	if body.ProjectID == "" {
-		writeErr(w, http.StatusBadRequest, "缺少课题")
-		return
-	}
+	// 允许清空：project_id 为空表示不归到任何课题
 	if err := s.st.SetFileProject(r.PathValue("id"), body.ProjectID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

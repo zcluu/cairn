@@ -61,6 +61,7 @@ RD.views.outputs = function(){
                 <td><a class="file-name" href="${U.esc(f.url)}?dl=1">${U.esc(f.name)}</a></td>
                 <td><span class="chip is-line">${U.esc(f.mount)}</span></td>
                 <td><select class="inp" style="width:140px" onchange="fileProjectChange('${f.id}', this.value)">
+                  <option value="" ${f.pid ? '' : 'selected'}>不绑定课题</option>
                   ${(D.PROJECTS || []).map(p => `<option value="${p.id}" ${p.id === f.pid ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('')}
                 </select></td>
                 <td class="small faint">${U.esc(f.from)}</td>
@@ -76,9 +77,8 @@ RD.views.outputs = function(){
 };
 
 function fileProjectChange(id, pid){
-  if (!pid) return;
   RD.api.setFileProject(id, pid)
-    .then(() => RD.ui.toast('已改课题'))
+    .then(() => RD.ui.toast(pid ? '已改课题' : '已取消课题'))
     .catch(e => RD.ui.toast(e.message));
 }
 

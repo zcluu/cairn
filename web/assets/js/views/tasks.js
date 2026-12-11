@@ -5,6 +5,8 @@
 RD.views.tasks = function(){
   const U = RD.util, D = RD.data;
   const mine = D.TASKS.filter(t => t.pid === RD.state.proj);
+  // 不绑课题的任务不属于任何看板，单独列出来，免得建完就找不到了
+  const loose = D.TASKS.filter(t => !t.pid);
 
   const cols = [
     {k:'todo',  t:'待开始'},
@@ -52,6 +54,31 @@ RD.views.tasks = function(){
       }).join('')}
     </div>
 
+    ${loose.length ? `
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">未归属课题<span class="cnt">${loose.length}</span></div>
+      </div>
+      <div class="panel-body flush">
+        ${loose.map(t => {
+          const d = U.dueMeta(t);
+          return `
+          <div class="task-row ${t.status === 'done' ? 'is-done' : ''}" onclick="RD.util.toggleTask('${t.id}')">
+            <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5"/></svg></div>
+            <div class="task-main">
+              <div class="task-title">${U.esc(t.title)}</div>
+              <div class="task-meta"><span class="chip is-line">${U.esc(t.tag || '任务')}</span></div>
+            </div>
+            <div class="task-right" style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
+              <span class="due ${d.cls}">${d.text}</span>
+              <button class="btn is-mini is-ghost" onclick="taskEdit('${t.id}')">编辑</button>
+              <button class="btn is-mini is-ghost" onclick="taskDelete('${t.id}')">删除</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>` : ''}
+
     <div class="panel">
       <div class="panel-head">
         <div class="panel-title">进展时间线</div>
@@ -76,7 +103,7 @@ function taskEdit(id){
   const t = (D.TASKS || []).find(x => x.id === id);
   if (!t) return;
 
-  const projOpts = (D.PROJECTS || []).map(p =>
+  const projOpts = '<option value="">不绑定课题</option>' + (D.PROJECTS || []).map(p =>
     `<option value="${p.id}" ${p.id === t.pid ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('');
   const cur = U.meetOf(t.period_id);
   // 已经挂过的那场即使开过了也要留在列表里，否则一保存就会被悄悄摘掉
@@ -99,7 +126,7 @@ function taskEdit(id){
       <div class="field"><div class="field-label">标题</div>
         <div class="field-ctl"><input class="inp" id="t-title" value="${U.esc(t.title)}"></div></div>
       <div class="field"><div class="field-label">课题</div>
-        <div class="field-ctl"><select class="inp" id="t-pid">${projOpts}</select></div></div>
+        <div class="field-ctl"><select class="inp" id="t-pid" onchange="taskPidChange(this.value)">${projOpts}</select></div></div>
       <div class="field"><div class="field-label">组会</div>
         <div class="field-ctl"><select class="inp" id="t-meet">${meetOpts}</select></div></div>
       <div class="field"><div class="field-label">标签</div>
@@ -107,16 +134,28 @@ function taskEdit(id){
       <div class="field"><div class="field-label">状态</div>
         <div class="field-ctl"><select class="inp" id="t-status">${statusOpts}</select></div></div>
     </div>`);
+
+  if (!t.pid) taskPidChange('');
+}
+
+/* 换了课题，原来挂的组会属于旧课题，直接清掉 */
+function taskPidChange(pid){
+  const sel = RD.util.$('#t-meet');
+  if (!sel) return;
+  sel.value = '';
+  sel.disabled = !pid;
 }
 
 function taskSave(id){
   const U = RD.util;
   const title = (U.$('#t-title') || {}).value || '';
   if (!title.trim()) return RD.ui.toast('标题不能为空');
+  const pid = (U.$('#t-pid') || {}).value || '';
   const body = {
     title: title.trim(),
-    project_id: (U.$('#t-pid') || {}).value || '',
-    period_id: (U.$('#t-meet') || {}).value || '',
+    project_id: pid,
+    // 不绑课题就没有组会可挂
+    period_id: pid ? ((U.$('#t-meet') || {}).value || '') : '',
     tag: (U.$('#t-tag') || {}).value || '',
     status: (U.$('#t-status') || {}).value || 'todo'
   };

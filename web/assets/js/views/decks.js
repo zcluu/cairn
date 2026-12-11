@@ -34,9 +34,8 @@ function setDeckTab(tab){
 }
 
 function deckProjectChange(id, pid){
-  if (!pid) return;
   RD.api.setDeckProject(id, pid)
-    .then(() => RD.ui.toast('已改课题'))
+    .then(() => RD.ui.toast(pid ? '已改课题' : '已取消课题'))
     .catch(e => RD.ui.toast(e.message));
 }
 
@@ -181,7 +180,7 @@ function openDeck(id){
 
   const R = RD.data.REMOTE || {};
   const live = R.presenting && R.deck_id === d.id;
-  const projOpts = (RD.data.PROJECTS || []).map(p =>
+  const projOpts = '<option value="">不绑定课题</option>' + (RD.data.PROJECTS || []).map(p =>
     `<option value="${p.id}" ${p.id === d.pid ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('');
 
   RD.ui.modal(`
