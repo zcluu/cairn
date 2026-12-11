@@ -892,9 +892,9 @@ mod notification_tests {
     #[test]
     fn live_payload_keeps_the_device() {
         let live: Live = serde_json::from_str(
-            r#"{"state":"work","text":"RUNNING","sessions":[{"tool":"codebuddy","name":"x","state":"work","device":"zclu"}]}"#,
+            r#"{"state":"work","text":"RUNNING","sessions":[{"tool":"codebuddy","name":"x","state":"work","device":"demo-device"}]}"#,
         ).unwrap();
-        assert_eq!(live.sessions[0].device, "zclu");
+        assert_eq!(live.sessions[0].device, "demo-device");
     }
 
     #[test]

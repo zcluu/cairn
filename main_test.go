@@ -59,7 +59,7 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("bootstrap: %d %v", code, boot)
 	}
 
-	hook := `{"tool":"codebuddy","session_id":"smoke-1","name":"codebuddy · demo","state":"work","device":"zclu"}`
+	hook := `{"tool":"codebuddy","session_id":"smoke-1","name":"codebuddy · demo","state":"work","device":"demo-device"}`
 	if code, _, _ := call(http.MethodPost, "/api/agent/hook", hook); code != 200 {
 		t.Fatalf("hook: %d", code)
 	}
@@ -75,12 +75,12 @@ func TestSmoke(t *testing.T) {
 	}
 
 	_, live, _ := call(http.MethodGet, "/api/agent/live", "")
-	dev, ok := live["provider_devices"].(map[string]any)["codebuddy"].(map[string]any)["zclu"]
+	dev, ok := live["provider_devices"].(map[string]any)["codebuddy"].(map[string]any)["demo-device"]
 	if !ok || dev != "work" {
 		t.Fatalf("device missing from live: %v", live["provider_devices"])
 	}
 
-	call(http.MethodPost, "/api/agent/hook", `{"tool":"codebuddy","session_id":"smoke-1","name":"codebuddy · demo","state":"done","device":"zclu"}`)
+	call(http.MethodPost, "/api/agent/hook", `{"tool":"codebuddy","session_id":"smoke-1","name":"codebuddy · demo","state":"done","device":"demo-device"}`)
 	_, alerts, _ := call(http.MethodGet, "/api/agent/alerts?after=0", "")
 	if events, ok := alerts["events"].([]any); !ok || len(events) == 0 {
 		t.Fatalf("no alert for completion: %v", alerts)
@@ -212,6 +212,10 @@ func TestSmoke(t *testing.T) {
 		{"/assets/js/edit.js", "toggleHide"},
 		{"/assets/js/present.js", "pageHidden"},
 		{"/assets/js/present.js", "action: \"ping\""},
+		{"/share/demo", "输入分享密钥"},
+		{"/assets/js/share.js", "/api/share/"},
+		{"/assets/js/views/decks.js", "openShare"},
+		{"/assets/css/share.css", ".share-gate"},
 	} {
 		code, _, raw := call(http.MethodGet, c.path, "")
 		if code != 200 || !strings.Contains(raw, c.want) {

@@ -1,0 +1,126 @@
+/* ==========================================================================
+   share.css —— 公开分享页
+   --------------------------------------------------------------------------
+   分享页只有放映本身：没有遥控、没有讲稿、没有退出入口。
+   没带密钥（或密钥不对）时先盖一层输入框，密钥通过后再显示 viewer。
+   ========================================================================== */
+
+.share-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.share-card {
+  width: min(360px, 92vw);
+  padding: 30px 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 20px 56px rgba(15, 23, 42, 0.12);
+  text-align: center;
+}
+
+.share-eyebrow {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.share-title {
+  margin: 10px 0 6px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.share-sub {
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.share-input {
+  width: 100%;
+  height: 54px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 26px;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  text-align: center;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.share-input::placeholder {
+  color: var(--faint);
+  opacity: 0.6;
+}
+
+.share-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.share-input.is-err {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px var(--red-soft);
+  animation: share-shake 0.22s ease;
+}
+
+.share-submit {
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.share-submit:hover {
+  border-color: var(--accent-ink);
+  background: var(--accent-ink);
+}
+
+.share-submit:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.share-err {
+  min-height: 18px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--red);
+}
+
+.share-card.is-locked .share-input,
+.share-card.is-locked .share-submit {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+@keyframes share-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* 分享页不出现讲稿和遥控，底栏只留翻页 */
+.share-gate[hidden] {
+  display: none !important;
+}

@@ -43,8 +43,7 @@
   };
 
   // 防快速翻页来回跳：唯一来源标识 + 发布串行队列 + 本机静默窗。
-  // 移植自 PPTShow：连续翻页只发最后一页；自己发的同步不跟随；
-  // 本机刚翻过页时先不跟远端，等手停下来。
+  // 连续翻页只发最后一页；自己发的同步不跟随；本机刚翻过页时先不跟远端，等手停下来。
   var clientID = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   var pubWant = 0;
   var pubBusy = false;

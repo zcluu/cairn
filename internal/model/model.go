@@ -67,6 +67,16 @@ type Deck struct {
 	PeriodID string `json:"period_id"`
 }
 
+// DeckShare 是一份演示的公开分享：六位密钥 + 可选有效期。
+// 只有拿到密钥的人能读放映页，密钥本身不进 bootstrap。
+type DeckShare struct {
+	DeckID    string `json:"deck_id"`
+	Key       string `json:"key"`
+	ExpiresAt string `json:"expires_at"` // RFC3339；空表示永久
+	CreatedAt string `json:"created_at"`
+	Expired   bool   `json:"expired"`
+}
+
 // DeckPage 是编辑器里的一页：一整段 <section class="slide"> 的 HTML 加讲稿。
 type DeckPage struct {
 	Ord   int    `json:"ord"`

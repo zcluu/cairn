@@ -55,6 +55,36 @@ func (s *Store) Bootstrap() (*model.Bootstrap, error) {
 	return b, nil
 }
 
+// DeckPageHidden 判断一页是否被标记为隐藏。只看 section 起始标签，
+// 正文里出现同样的字不算。放映页、手机遥控、导出共用这一套口径。
+func DeckPageHidden(html string) bool {
+	end := strings.Index(html, ">")
+	return end >= 0 && strings.Contains(html[:end], "data-hidden")
+}
+
+// visibleDeckPages 按放映顺序取未隐藏的页。
+func (s *Store) visibleDeckPages(deckID string) []string {
+	if deckID == "" {
+		return nil
+	}
+	rows, err := s.DB.Query(`SELECT html FROM deck_pages WHERE deck_id=? ORDER BY ord`, deckID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var html string
+		if err := rows.Scan(&html); err != nil {
+			return nil
+		}
+		if !DeckPageHidden(html) {
+			out = append(out, html)
+		}
+	}
+	return out
+}
+
 // Remote 读取遥控状态。deck 失效时清空，不回落到最近更新的那份——
 // 否则列表页会把「最近改过的 deck」误当成正在放映。
 func (s *Store) Remote() model.Remote {
@@ -68,9 +98,11 @@ func (s *Store) Remote() model.Remote {
 			r.DeckID, r.Deck = "", ""
 		} else {
 			r.Note = note
-			s.DB.QueryRow(`SELECT COUNT(*) FROM deck_pages WHERE deck_id=?`, r.DeckID).Scan(&r.Pages)
 		}
 	}
+	// 隐藏页不进放映，手机端的页数也只算可见页
+	vis := s.visibleDeckPages(r.DeckID)
+	r.Pages = len(vis)
 	if r.Pages < 1 {
 		r.Pages = 1
 	}
@@ -88,10 +120,9 @@ func (s *Store) Remote() model.Remote {
 			r.Presenting = time.Now().Unix()-at < 70
 		}
 	}
-	// 当前页的标题与导语，手机端预览直接用，不用再拉一次页面
-	var html string
-	if err := s.DB.QueryRow(`SELECT html FROM deck_pages WHERE deck_id=? AND ord=?`, r.DeckID, r.Page).
-		Scan(&html); err == nil {
+	// 当前页的标题与导语按可见页取；有隐藏页时也不能错位
+	if r.Page <= len(vis) {
+		html := vis[r.Page-1]
 		r.Eyebrow = tagText(html, "eyebrow")
 		r.Title = h1Text(html)
 		r.Lead = tagText(html, "lead")
@@ -173,9 +204,8 @@ func (s *Store) SetRemote(action string, page int, deckID, from string) (model.R
 	if err := s.SetSetting("remote_deck", r.DeckID); err != nil {
 		return r, err
 	}
-	// 换 deck 之后页数变了，重新取一次上限
-	var pages int
-	s.DB.QueryRow(`SELECT COUNT(*) FROM deck_pages WHERE deck_id=?`, r.DeckID).Scan(&pages)
+	// 换 deck 之后页数变了，重新取一次上限；隐藏页不计入
+	pages := len(s.visibleDeckPages(r.DeckID))
 	if pages < 1 {
 		pages = 1
 	}

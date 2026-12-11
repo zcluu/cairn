@@ -9,12 +9,12 @@ Cairn 是一个 Go 单二进制服务，前端是零构建的多页静态站点�
 ## 功能
 
 - **课题 / 任务**：多条研究线并行，记录阶段、进度、截止日和待办。
-- **组会 / 演示**：按组会时段组织 deck，写讲稿，手机当遥控器翻页。
+- **组会 / 演示**：按组会时段组织 deck，写讲稿，手机当遥控器翻页；也能生成六位密钥的分享链接，对方只看到放映页。
 - **产出**：论文、专利、代码、数据集统一归档。
 - **Agent 会话**：接入 claude / codebuddy / codex / grok 的 hook，实时显示运行、等待、完成、出错；托盘灯与浮窗同色。
 - **文件库**：上传的文件按 SHA 去重，挂在课题或组会下。
-- **通知与摘要**：任务到期、组会临近、Agent 结束等规则，可走托盘或邮件。
-- **MCP**：内置一个 MCP server，把课题、任务、文件等能力暴露给 Agent。
+- **通知与摘要**：任务到期、组会临近、Agent 结束等规则，可走钉钉、邮件或托盘。
+- **MCP**：内置一个 MCP server，52 个工具覆盖课题、任务、提醒、组会、日志、演示、文件与 Agent；另有 `cairn-key` 专门管理访问密钥。
 - **手机端**：`/mobile` 一页看全局，也能遥控演示。
 
 ## 目录
@@ -34,7 +34,7 @@ docs/                   示例文件，例如 idle-quotes.txt
 
 ## 运行服务
 
-需要 Go 1.22+。
+需要 Go 1.25+。
 
 ```bash
 go build -o researchd .
@@ -105,6 +105,17 @@ irm https://your-cairn-host/uninstall.ps1 | iex
 
 卸载只摘掉带 `rd_hook.py` 的条目，不动你原有的 hooks。
 
+## MCP
+
+安装脚本会为 CodeBuddy（`~/.codebuddy/.mcp.json`）和 Codex（`~/.codex/config.toml`）注册两个 MCP server：
+
+- `cairn` —— 业务桥，52 个工具统一用 `类别_动作` 命名，例如 `task_create`、`meeting_materials`、`deck_slide_write`、`note_append`。
+- `cairn-key` —— 专门检查、写入、轮换和验证访问密钥。
+
+客户端配置里不放令牌。两个 server 都从安装脚本生成的 `~/.cairn/hook.json` 读 `url` 和 `token`。要设置或轮换密钥，用 `cairn-key`，或者从网页「设置 → 访问令牌」复制。令牌轮换后旧值在所有端同时失效。
+
+旧工具名（`guide`、`log_append`、`list_items`、`download_period` 等）仍作为别名可用。新会话先调一次 `sys_guide`，它会说明这套工具怎么配合。
+
 ## 部署
 
 Cairn 是一个常驻进程，放到 systemd 里即可：
@@ -124,4 +135,4 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
-前面套一层 Nginx 或 Cloudflare 做 TLS 即可。`/api/agent/hook` 不校验令牌，其余接口都要。
+可用 Nginx 或 Cloudflare 提供 TLS。登录、静态资源、安装脚本和分享页允许公开访问；分享页用六位密钥自行校验并限制错误次数，关闭分享或密钥过期后立即失效。上传接口可使用签名票据代替访问令牌。`/api/agent/hook` 目前接受无令牌上报，应限制在可信网络内，不要直接暴露到公网。其他业务 API 需要访问令牌。

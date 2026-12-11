@@ -82,6 +82,9 @@ func (s *Store) migrate() error {
 			id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id TEXT NOT NULL,
 			rev INTEGER NOT NULL, pages INTEGER NOT NULL, note TEXT DEFAULT '',
 			snapshot TEXT DEFAULT '', created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS deck_shares(
+			deck_id TEXT PRIMARY KEY, key TEXT NOT NULL,
+			expires_at TEXT DEFAULT '', created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS files(
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT DEFAULT '',
 			size TEXT DEFAULT '', bytes INTEGER DEFAULT 0, sha TEXT DEFAULT '',
@@ -119,6 +122,7 @@ func (s *Store) migrate() error {
 		`CREATE TABLE IF NOT EXISTS settings(
 			key TEXT PRIMARY KEY, value TEXT DEFAULT '')`,
 		`CREATE INDEX IF NOT EXISTS idx_tasks_pid ON tasks(project_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_deck_shares_key ON deck_shares(key)`,
 		`CREATE INDEX IF NOT EXISTS idx_events_time ON events(created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_notes_period ON notes(period_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_time ON activity(created_at)`,

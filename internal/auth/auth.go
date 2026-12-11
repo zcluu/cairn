@@ -190,6 +190,12 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 分享页与分享读接口用六位密钥自行鉴权：不能要求主令牌，
+		// 也不能因为带了 ?key= 就被当成主令牌而跳登录。
+		if strings.HasPrefix(r.URL.Path, "/share/") || strings.HasPrefix(r.URL.Path, "/api/share/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 登录接口与登录页必须放行，否则没法拿到令牌
 		if r.URL.Path == "/api/login" || r.URL.Path == "/login" || r.URL.Path == "/login.html" {
 			next.ServeHTTP(w, r)

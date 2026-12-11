@@ -173,6 +173,7 @@ func TestEveryToolCallable(t *testing.T) {
 	var deck map[string]string
 	decode(t, callOK(t, s, "deck_create", map[string]any{"project_id": pid, "name": "组会汇报"}), &deck)
 	did := deck["id"]
+	callOK(t, s, "deck_list", nil)
 	callOK(t, s, "deck_read", map[string]any{"id": did})
 	callOK(t, s, "deck_update", map[string]any{"id": did, "note": "给导师看"})
 	callOK(t, s, "deck_slide_write", map[string]any{"id": did, "html": "<section class=\"slide\"><h1>一</h1></section>", "notes": "开场"})
@@ -196,6 +197,9 @@ func TestEveryToolCallable(t *testing.T) {
 	if restored["ok"] != true {
 		t.Fatalf("restore: %v", restored)
 	}
+	// 先补一页再删：工具会拒绝删掉最后一页，这是刻意保护
+	callOK(t, s, "deck_slide_write", map[string]any{"id": did, "html": "<section class=\"slide\"><h1>临时页</h1></section>"})
+	callOK(t, s, "deck_slide_delete", map[string]any{"id": did, "ord": 1})
 
 	callOK(t, s, "meeting_list", nil)
 	callOK(t, s, "meeting_state", map[string]any{"id": period, "state": "paused"})
@@ -217,6 +221,9 @@ func TestEveryToolCallable(t *testing.T) {
 	callOK(t, s, "download_period", map[string]any{"id": period})
 	callOK(t, s, "file_list", nil)
 	if text := callOK(t, s, "create_upload", map[string]any{"name": "big.pdf"}); !strings.Contains(text, "/api/upload?ticket=") {
+		t.Fatalf("ticket missing: %s", text)
+	}
+	if text := callOK(t, s, "file_upload_ticket", map[string]any{"name": "big.pdf"}); !strings.Contains(text, "/api/upload?ticket=") {
 		t.Fatalf("ticket missing: %s", text)
 	}
 
@@ -243,6 +250,7 @@ func TestEveryToolCallable(t *testing.T) {
 	callOK(t, s, "agent_sessions", nil)
 	callOK(t, s, "sys_digest", map[string]any{"range": "week"})
 	callOK(t, s, "download_period", map[string]any{"id": period}) // 旧名兼容
+	callOK(t, s, "meeting_archive", map[string]any{"id": period})
 
 	// 收尾删掉日志
 	callOK(t, s, "note_delete", map[string]any{"id": nid})

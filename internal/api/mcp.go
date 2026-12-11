@@ -1294,13 +1294,9 @@ func (s *Server) exportDeck(id string) (string, bool) {
 	return fmt.Sprintf("已导出：%s\n文件 id：%s\n下载地址：/api/files/%s?dl=1", name, fileID, fileID), false
 }
 
-// deckPageHidden 判断一页是否被标记为隐藏：只看 section 起始标签上的 data-hidden。
+// deckPageHidden 与放映、手机遥控共用 store 里的判定，避免两边口径漂移。
 func deckPageHidden(html string) bool {
-	end := strings.Index(html, ">")
-	if end < 0 {
-		return false
-	}
-	return strings.Contains(html[:end], "data-hidden")
+	return store.DeckPageHidden(html)
 }
 
 // saveFile 与上传接口共用一套落盘规则。

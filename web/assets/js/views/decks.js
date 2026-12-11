@@ -167,6 +167,7 @@ function openDeck(id){
         ${live
           ? '<a class="btn is-mini is-primary" href="/mobile">跳到遥控器</a>'
           : (RD.api.isDesktop() ? '' : '<a class="btn is-mini" href="/mobile">遥控</a>')}
+        <button class="btn is-mini" onclick="openShare('${d.id}')">分享</button>
         <a class="btn is-mini" href="/present?id=${d.id}" target="_parent">放映</a>
         <a class="btn is-mini is-primary" href="/edit?id=${d.id}">打开编辑</a>
         <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>
@@ -210,4 +211,184 @@ function pageTitle(html){
   const h = box.querySelector('h1, h2, h3');
   const t = String((h || box).textContent || '').replace(/\s+/g, ' ').trim();
   return t.length > 18 ? t.slice(0, 18) + '…' : (t || '空白页');
+}
+
+/* ---------------------------------------------------------------- 分享 */
+
+let shareDeckID = '';
+let shareCurrent = null;
+
+function openShare(id){
+  const U = RD.util;
+  const d = RD.data.DECKS.find(x => x.id === id);
+  if (!d) return;
+
+  shareDeckID = id;
+  shareCurrent = null;
+
+  RD.ui.modal(`
+    <div class="modal-head">
+      <div class="panel-title">分享 · ${U.esc(d.name)}</div>
+      <span class="badge">链接 + 六位密钥</span>
+      <div class="panel-actions">
+        <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body" data-share-body>
+      <div class="small faint">正在读取分享状态…</div>
+    </div>`);
+
+  RD.api.req('/api/decks/' + encodeURIComponent(id) + '/share')
+    .then(info => renderShare(info))
+    .catch(e => {
+      const box = document.querySelector('[data-share-body]');
+      if (box) box.innerHTML = `<div class="empty">读取失败：${U.esc(e.message)}</div>`;
+    });
+}
+
+function renderShare(info){
+  const U = RD.util;
+  const box = document.querySelector('[data-share-body]');
+  if (!box) return;
+  shareCurrent = info;
+
+  if (!info.active){
+    box.innerHTML = `
+      <div class="callout" style="margin-bottom:14px">
+        开启后，拿到链接和六位密钥的人就能直接看这份演示的放映。
+        分享页没有遥控、没有讲稿，也不会改动你正在放映的进度。
+      </div>
+      <div class="field">
+        <div class="field-label">有效期</div>
+        <div class="field-ctl">
+          <select class="inp" data-share-ttl style="max-width:150px">${shareTTLOptions('86400')}</select>
+          <button class="btn is-primary" onclick="createShareLink()">生成分享链接</button>
+        </div>
+      </div>
+      <p class="small faint" style="margin:12px 0 0">密钥是六位数字，可以随时重新生成；有效期到了链接自动失效。</p>`;
+    return;
+  }
+
+  const link = shareURL(info);
+  const expired = !!info.expired;
+  box.innerHTML = `
+    ${expired ? '<div class="callout" style="margin-bottom:14px">这条分享已经过期，下面的链接打不开；重新生成会换一个新密钥。</div>' : ''}
+    <div class="share-key-row">
+      <div>
+        <div class="share-key" data-share-key>${U.esc(info.key)}</div>
+        <div class="small faint">六位密钥</div>
+      </div>
+      <div class="share-key-side">
+        <span class="badge ${expired ? 'is-red' : 'is-green'}">${expired ? '已过期' : '有效'}</span>
+        <button class="btn is-mini" onclick="copyShareKey()" ${expired ? 'disabled' : ''}>复制密钥</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">分享链接</div>
+      <div class="field-ctl">
+        <input class="inp is-mono" readonly value="${U.esc(link)}" data-share-link>
+        <button class="btn is-mini" onclick="copyShareLink()" ${expired ? 'disabled' : ''}>复制链接</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">有效期</div>
+      <div class="field-ctl">
+        <span class="small ${expired ? '' : 'muted'}">${U.esc(shareExpiryText(info))}</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">重新生成</div>
+      <div class="field-ctl">
+        <select class="inp" data-share-ttl style="max-width:150px">${shareTTLOptions('86400')}</select>
+        <button class="btn" onclick="createShareLink()">生成新密钥</button>
+        <button class="btn is-danger" onclick="stopShare()">停止分享</button>
+      </div>
+    </div>
+
+    <p class="small faint" style="margin:12px 0 0">重新生成或停止分享后，旧链接会立即失效。</p>`;
+}
+
+function shareTTLOptions(selected){
+  return [['3600','1 小时'], ['86400','24 小时'], ['604800','7 天'], ['2592000','30 天'], ['0','永久']]
+    .map(([v, label]) => `<option value="${v}" ${String(selected) === v ? 'selected' : ''}>${label}</option>`)
+    .join('');
+}
+
+function shareURL(info){
+  const base = String(info.base || location.origin).replace(/\/+$/, '');
+  return base + info.path + '?key=' + encodeURIComponent(info.key);
+}
+
+function shareExpiryText(info){
+  if (!info.expires_at) return '永久有效';
+  const t = new Date(info.expires_at);
+  if (isNaN(t.getTime())) return info.expires_at;
+  const p = n => String(n).padStart(2, '0');
+  const s = `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
+  return info.expired ? `已于 ${s} 过期` : `有效期至 ${s}`;
+}
+
+async function createShareLink(){
+  const sel = document.querySelector('[data-share-ttl]');
+  const ttl = sel ? Number(sel.value) || 0 : 0;
+  try {
+    const info = await RD.api.post('/api/decks/' + encodeURIComponent(shareDeckID) + '/share', {ttl});
+    renderShare(info);
+    RD.ui.toast('分享链接已生成');
+  } catch(e){
+    RD.ui.toast(e.message);
+  }
+}
+
+async function stopShare(){
+  if (!confirm('停止分享后，旧链接会立即失效。继续？')) return;
+  try {
+    await RD.api.req('/api/decks/' + encodeURIComponent(shareDeckID) + '/share', {method: 'DELETE'});
+    const info = await RD.api.req('/api/decks/' + encodeURIComponent(shareDeckID) + '/share');
+    renderShare(info);
+    RD.ui.toast('分享已关闭');
+  } catch(e){
+    RD.ui.toast(e.message);
+  }
+}
+
+function copyShareLink(){
+  if (!shareCurrent) return;
+  copyShareText(shareURL(shareCurrent), '链接已复制');
+}
+
+function copyShareKey(){
+  if (!shareCurrent) return;
+  copyShareText(shareCurrent.key, '密钥已复制');
+}
+
+function copyShareText(text, okMsg){
+  if (!text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(
+      () => RD.ui.toast(okMsg),
+      () => copyShareFallback(text, okMsg)
+    );
+    return;
+  }
+  copyShareFallback(text, okMsg);
+}
+
+function copyShareFallback(text, okMsg){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    RD.ui.toast(okMsg);
+  } catch(e){
+    RD.ui.toast('复制失败');
+  }
+  ta.remove();
 }

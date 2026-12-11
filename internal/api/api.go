@@ -77,6 +77,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/decks/{id}/doc", s.handleDeckDoc)
 	mux.HandleFunc("PUT /api/decks/{id}/doc", s.handleSaveDeckDoc)
 	mux.HandleFunc("POST /api/decks/doc", s.handleCreateDeckDoc)
+	// 分享：生成 / 查看 / 关闭；公开读放在 /api/share 下，不走主令牌
+	mux.HandleFunc("GET /api/decks/{id}/share", s.handleDeckShareInfo)
+	mux.HandleFunc("POST /api/decks/{id}/share", s.handleCreateDeckShare)
+	mux.HandleFunc("DELETE /api/decks/{id}/share", s.handleDeleteDeckShare)
+	mux.HandleFunc("GET /api/share/{id}/doc", s.handleShareDoc)
 	mux.HandleFunc("GET /api/deck-skeletons", s.handleSkeletons)
 	mux.HandleFunc("POST /api/files", s.handleUpload)
 	mux.HandleFunc("GET /api/files/{id}", s.handleDownload)
@@ -191,6 +196,11 @@ var notFoundScript = strings.Join([]string{
 }, "\n")
 
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	// 分享页不进搜索引擎，也不把带密钥的地址带给外链
+	if strings.HasPrefix(r.URL.Path, "/share/") {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+	}
 	// 脚本类路径先交给 handleAsset（这样别名不用单独注册路由）；
 	// 它也没有的话说明名字写错了，回 404 加清单，绝不能掉到首页去。
 	if isScriptPath(r.URL.Path) {
@@ -221,6 +231,14 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/")
 	if p == "" {
 		p = "index.html"
+	}
+	// 分享链接是 /share/<deck>，一个页面接管，密钥在页面里再校验
+	if strings.HasPrefix(p, "share/") {
+		if strings.Trim(strings.TrimPrefix(p, "share/"), "/") == "" {
+			http.NotFound(w, r)
+			return
+		}
+		p = "share.html"
 	}
 	if p == "login" {
 		p = "login.html"

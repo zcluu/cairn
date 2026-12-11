@@ -142,6 +142,7 @@ func (s *Store) DeleteDeck(id string) error {
 	for _, q := range []string{
 		`DELETE FROM deck_pages WHERE deck_id=?`,
 		`DELETE FROM deck_revs WHERE deck_id=?`,
+		`DELETE FROM deck_shares WHERE deck_id=?`,
 		`DELETE FROM decks WHERE id=?`,
 	} {
 		if _, err := tx.Exec(q, id); err != nil {
