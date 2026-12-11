@@ -11,8 +11,8 @@ RD.views.overview = function(){
   const today = open.filter(t => t.due === U.today() || t.late);
   const pct   = Math.round(done.length / Math.max(1, done.length + open.length) * 100);
 
-  const next = D.MEETINGS.find(m => m.state === 'upcoming' && (!m.pid || !p.id || m.pid === p.id));
-  const hour = (D.MEETING && D.MEETING.hour) || '14:00';
+  const next = U.nextMeet(p.id);
+  const hour = U.meetHour(next);
   const nextDays = next ? U.daysUntil(next.date) : null;
 
   const working = D.SESSIONS.filter(s => s.state === 'work' || s.state === 'wait');
@@ -72,7 +72,7 @@ RD.views.overview = function(){
             <div class="panel-actions"><a class="btn is-ghost is-mini" href="/tasks">全部任务</a></div>
           </div>
           <div class="panel-body flush">
-            ${today.length ? today.map(taskRow).join('') : '<div class="empty">今天没有到期的任务</div>'}
+            ${today.length ? today.map(t => U.taskRow(t)).join('') : '<div class="empty">今天没有到期的任务</div>'}
           </div>
         </div>
 
@@ -149,22 +149,3 @@ RD.views.overview = function(){
     </div>
   </div>`;
 };
-
-function taskRow(t){
-  const U = RD.util;
-  const d = U.dueMeta(t);
-  const isDone = t.status === 'done';
-  return `
-  <div class="task-row ${isDone ? 'is-done' : ''}" onclick="RD.util.toggleTask('${t.id}')">
-    <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5"/></svg></div>
-    <div class="task-main">
-      <div class="task-title">${U.esc(t.title)}</div>
-      <div class="task-meta">
-        <span class="chip is-line">${U.esc(t.tag)}</span>
-        <span class="sep"></span>
-        <span>${U.esc(U.proj(t.pid).name)}</span>
-      </div>
-    </div>
-    <div class="task-right"><span class="due ${d.cls}">${d.text}</span></div>
-  </div>`;
-}

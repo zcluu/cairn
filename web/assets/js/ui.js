@@ -26,7 +26,10 @@ RD.ui = (function(){
     if (mode === 'project'){
       return D.PROJECTS.map(p => ({
         label: p.name, group: '课题',
-        act(){ RD.util.setProject(p.id); RD.refresh(); }
+        act(){
+          RD.util.setProject(p.id);
+          location.href = RD.href('/project?id=' + encodeURIComponent(p.id));
+        }
       }));
     }
 
@@ -181,8 +184,7 @@ RD.ui = (function(){
       const d = await RD.api.digest(range);
       const text = '# ' + d.title + '\n\n' + d.sub + '\n' +
         d.sections.map(s => '\n## ' + s.h + '\n\n' + s.items.map(i => '- ' + i).join('\n')).join('\n');
-      await navigator.clipboard.writeText(text);
-      toast('已复制');
+      RD.util.copy(text);
     } catch(e){
       toast('复制失败');
     }
@@ -195,9 +197,7 @@ RD.ui = (function(){
       `<option value="${p.id}" ${p.id === RD.state.proj ? 'selected' : ''}>${RD.util.esc(p.name)}</option>`).join('');
 
     // 默认挂到本课题下一次组会，截止日直接显示那一场，省得用户自己算
-    const nextMeet = (D.MEETINGS || [])
-      .filter(m => m.state === 'upcoming' && (!m.pid || !RD.state.proj || m.pid === RD.state.proj))
-      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const nextMeet = RD.util.nextMeet(RD.state.proj);
     const bindDate = nextMeet ? nextMeet.date : RD.util.today();
 
     const forms = {
@@ -277,14 +277,14 @@ RD.ui = (function(){
   }
 
   /* ------------------------------------------------------------ 上传 */
-  function pickFile(){
+  function pickFile(pid){
     const input = document.createElement('input');
     input.type = 'file';
     input.onchange = async () => {
       const f = input.files && input.files[0];
       if (!f) return;
       try {
-        await RD.api.upload(f, {mount:'未分类', source:'Web'});
+        await RD.api.upload(f, {mount:'未分类', source:'Web', project_id: pid || RD.state.proj || ''});
         toast('已上传 ' + f.name);
       } catch(e){
         toast(e.message);

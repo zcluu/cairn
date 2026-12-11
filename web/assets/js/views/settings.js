@@ -379,9 +379,8 @@ function setMcp(){
     </div>`;
 }
 
-function copyText(text){
-  navigator.clipboard.writeText(text).then(() => RD.ui.toast('已复制')).catch(() => RD.ui.toast('复制失败'));
-}
+/* 内联 onclick 用裸函数名，保留薄别名 */
+function copyText(text){ RD.util.copy(text); }
 
 function rotateToken(){
   if (!confirm('换一个令牌？\n\n旧令牌立刻失效：浏览器要重新登录，桌面端要重填，MCP 要更新 ~/.cairn/hook.json。')) return;

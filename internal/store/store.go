@@ -59,6 +59,7 @@ func (s *Store) migrate() error {
 		`CREATE TABLE IF NOT EXISTS projects(
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, stage TEXT DEFAULT '',
 			role TEXT DEFAULT '', progress INTEGER DEFAULT 0, due TEXT DEFAULT '',
+			meeting_days TEXT DEFAULT '', meeting_hour TEXT DEFAULT '',
 			created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS tasks(
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
@@ -69,7 +70,7 @@ func (s *Store) migrate() error {
 			text TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS periods(
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, label TEXT NOT NULL,
-			at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'upcoming')`,
+			at TEXT NOT NULL, hour TEXT DEFAULT '', state TEXT NOT NULL DEFAULT 'upcoming')`,
 		`CREATE TABLE IF NOT EXISTS decks(
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, period_id TEXT DEFAULT '',
 			name TEXT NOT NULL, pages INTEGER DEFAULT 0, rev INTEGER DEFAULT 1,
@@ -89,7 +90,7 @@ func (s *Store) migrate() error {
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT DEFAULT '',
 			size TEXT DEFAULT '', bytes INTEGER DEFAULT 0, sha TEXT DEFAULT '',
 			mount TEXT DEFAULT '', source TEXT DEFAULT '', period_id TEXT DEFAULT '',
-			path TEXT DEFAULT '', created_at TEXT NOT NULL)`,
+			project_id TEXT DEFAULT '', path TEXT DEFAULT '', created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS outputs(
 			id TEXT PRIMARY KEY, project_id TEXT DEFAULT '', kind TEXT NOT NULL,
 			title TEXT NOT NULL, venue TEXT DEFAULT '', state TEXT DEFAULT '',
@@ -100,7 +101,7 @@ func (s *Store) migrate() error {
 			created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS notes(
 			id INTEGER PRIMARY KEY AUTOINCREMENT, period_id TEXT DEFAULT '',
-			title TEXT DEFAULT '', content TEXT NOT NULL,
+			project_id TEXT DEFAULT '', title TEXT DEFAULT '', content TEXT NOT NULL,
 			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS activity(
 			id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, obj TEXT DEFAULT '',
@@ -144,6 +145,11 @@ func (s *Store) migrate() error {
 		{"decks", "styles", "TEXT DEFAULT ''"},
 		{"decks", "deck_date", "TEXT DEFAULT ''"},
 		{"deck_revs", "snapshot", "TEXT DEFAULT ''"},
+		{"projects", "meeting_days", "TEXT DEFAULT ''"},
+		{"projects", "meeting_hour", "TEXT DEFAULT ''"},
+		{"periods", "hour", "TEXT DEFAULT ''"},
+		{"notes", "project_id", "TEXT DEFAULT ''"},
+		{"files", "project_id", "TEXT DEFAULT ''"},
 	} {
 		s.DB.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.col + ` ` + c.def)
 	}
@@ -155,15 +161,32 @@ func (s *Store) migrate() error {
 	if _, err := s.DB.Exec(`CREATE INDEX IF NOT EXISTS idx_tasks_period ON tasks(period_id)`); err != nil {
 		return err
 	}
+	for _, q := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_files_project ON files(project_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_periods_key ON periods(at,hour,project_id)`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			return err
+		}
+	}
 	if err := s.ensureRules(); err != nil {
 		return err
 	}
-	// 按组会安排补齐未来时段（默认周一/周四 14:00）。历史时段不动。
-	if err := s.EnsurePeriods(); err != nil {
+	// 老库的组会行先归到第一个课题，日志/文件才能跟着组会补课题归属。
+	if err := s.migratePeriodProjects(); err != nil {
 		return err
 	}
 	// 一次性把旧版记在 events 里的人工日志搬进 notes（不删旧行，可回溯）。
-	return s.migrateLogEvents()
+	if err := s.migrateLogEvents(); err != nil {
+		return err
+	}
+	// 日志/文件补 project_id：先跟组会，补不上归第一个课题。
+	if err := s.migrateNoteFileProjects(); err != nil {
+		return err
+	}
+	// 按组会安排补齐未来时段（默认周一/周四 14:00）。历史时段不动。
+	return s.EnsurePeriods()
 }
 
 // migrateLogEvents 把历史 log 事件搬到 notes 表。用 settings 标记保证只跑一次，
@@ -205,6 +228,60 @@ func (s *Store) migrateLogEvents() error {
 		}
 	}
 	return s.SetSetting("migrated_log_events", "1")
+}
+
+// migrateNoteFileProjects 给老数据补课题归属：
+//   - periods.hour 一次性回填，避免同一场组会被拆成两个会话；
+//   - notes/files 先跟着挂的组会走，补不上归第一个课题。
+//
+// 没有课题时留空且不写标记，等用户建了课题下次启动再补。
+func (s *Store) migrateNoteFileProjects() error {
+	if s.Setting("period_hours_migrated", "") != "1" {
+		hour := s.Setting("meeting_hour", "14:00")
+		if len(hour) != 5 {
+			hour = "14:00"
+		}
+		if _, err := s.DB.Exec(`UPDATE periods SET hour=? WHERE COALESCE(hour,'')=''`, hour); err != nil {
+			return err
+		}
+		if _, err := s.DB.Exec(`UPDATE periods SET hour=(
+				SELECT p.meeting_hour FROM projects p WHERE p.id=periods.project_id)
+			WHERE COALESCE((
+				SELECT p.meeting_hour FROM projects p WHERE p.id=periods.project_id),'')<>''`); err != nil {
+			return err
+		}
+		if err := s.SetSetting("period_hours_migrated", "1"); err != nil {
+			return err
+		}
+	}
+
+	for _, m := range []struct {
+		table, flag string
+	}{
+		{"notes", "notes_project_migrated"},
+		{"files", "files_project_migrated"},
+	} {
+		if s.Setting(m.flag, "") == "1" {
+			continue
+		}
+		if _, err := s.DB.Exec(`UPDATE ` + m.table + ` SET project_id=COALESCE((
+				SELECT project_id FROM periods WHERE id=` + m.table + `.period_id),'')
+			WHERE COALESCE(project_id,'')=''`); err != nil {
+			return err
+		}
+		var first string
+		_ = s.DB.QueryRow(`SELECT id FROM projects ORDER BY created_at LIMIT 1`).Scan(&first)
+		if first == "" {
+			continue // 还没建课题，留着下次再补
+		}
+		if _, err := s.DB.Exec(`UPDATE `+m.table+` SET project_id=? WHERE COALESCE(project_id,'')=''`, first); err != nil {
+			return err
+		}
+		if err := s.SetSetting(m.flag, "1"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ensureRules 只在规则表为空时补上默认项，老库已有规则就不动。

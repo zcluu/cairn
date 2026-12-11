@@ -26,30 +26,30 @@ func TestMeetingsOrderAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 升序：过去 → 近期 → 暂停 → 跳过 → 远期
-	if len(ms) < 5 || ms[0].ID != "m_past" || ms[1].ID != "m_near" || ms[len(ms)-1].ID != "m_far" {
+	if len(ms) < 5 || ms[0].Date != "2026-12-01" || ms[1].Date != "2026-12-14" || ms[len(ms)-1].Date != "2027-02-01" {
 		t.Fatalf("bad order: %+v", ms)
 	}
-	byID := map[string]string{}
+	byDate := map[string]string{}
 	for _, m := range ms {
-		byID[m.ID] = m.State
+		byDate[m.Date] = m.State
 	}
-	if byID["m_past"] != "archived" || byID["m_near"] != "upcoming" {
-		t.Fatalf("date-derived state wrong: %+v", byID)
+	if byDate["2026-12-01"] != "archived" || byDate["2026-12-14"] != "upcoming" {
+		t.Fatalf("date-derived state wrong: %+v", byDate)
 	}
-	if byID["m_paused"] != "paused" || byID["m_skip"] != "skipped" {
-		t.Fatalf("explicit state overwritten: %+v", byID)
+	if byDate["2026-12-17"] != "paused" || byDate["2026-12-21"] != "skipped" {
+		t.Fatalf("explicit state overwritten: %+v", byDate)
 	}
 
-	// 下一次 = 第一个 upcoming = m_near，不是最远的 m_far
+	// 下一次 = 第一个 upcoming = 12-14，不是最远的 2027-02
 	var next string
 	for _, m := range ms {
 		if m.State == "upcoming" {
-			next = m.ID
+			next = m.Date
 			break
 		}
 	}
-	if next != "m_near" {
-		t.Fatalf("next should be m_near, got %s", next)
+	if next != "2026-12-14" {
+		t.Fatalf("next should be 2026-12-14, got %s", next)
 	}
 }
 
@@ -109,6 +109,68 @@ func TestEnsurePeriodsPerProject(t *testing.T) {
 	_ = st.DB.QueryRow(`SELECT COUNT(*) FROM periods WHERE COALESCE(project_id,'')=''`).Scan(&stray)
 	if stray != 0 {
 		t.Fatalf("periods should belong to a project, got %d shared", stray)
+	}
+}
+
+// 同一时刻的不同课题并成一场：状态改整场，材料仍落在各自课题的参与行上。
+func TestMergedSessionStateAndAttach(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	_, _ = st.DB.Exec(`DELETE FROM periods`)
+	_, _ = st.DB.Exec(`INSERT INTO projects(id,name,stage,role,progress,created_at) VALUES
+		('p1','课题一','','',0,''),('p2','课题二','','',0,'')`)
+
+	at := "2099-03-01"
+	sid := SessionID(at, "14:00")
+	if _, err := st.CreateMeeting(at, "14:00", []string{"p1", "p2"}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := st.Meetings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	var rowP2 string
+	for _, m := range ms {
+		if m.ID != sid {
+			continue
+		}
+		found = true
+		if len(m.PIDs) != 2 || len(m.Rows) != 2 {
+			t.Fatalf("merged meeting should have two projects: %+v", m)
+		}
+		rowP2 = m.Rows[1].ID // Rows 按 project_id 排序
+	}
+	if !found || rowP2 == "" {
+		t.Fatalf("meeting %s not found: %+v", sid, ms)
+	}
+
+	deck, err := st.CreateDeck("p2", "并场演示")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AttachToPeriod("deck", deck.ID, sid); err != nil {
+		t.Fatal(err)
+	}
+	var gotRow string
+	_ = st.DB.QueryRow(`SELECT period_id FROM decks WHERE id=?`, deck.ID).Scan(&gotRow)
+	if gotRow != rowP2 {
+		t.Fatalf("deck should attach to its own project row: %s != %s", gotRow, rowP2)
+	}
+
+	if err := st.SetPeriodState(sid, "skipped"); err != nil {
+		t.Fatal(err)
+	}
+	var states string
+	_ = st.DB.QueryRow(`SELECT GROUP_CONCAT(state,'|') FROM periods WHERE at=? AND hour=?`,
+		at, "14:00").Scan(&states)
+	if states != "skipped|skipped" {
+		t.Fatalf("session state should apply to every project: %s", states)
 	}
 }
 

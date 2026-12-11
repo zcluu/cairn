@@ -57,9 +57,8 @@ function mobileRemote(){
 function mobileStatus(){
   const U = RD.util, D = RD.data;
   const open = D.TASKS.filter(t => t.pid === RD.state.proj && t.status !== 'done').slice(0, 3);
-  const next = D.MEETINGS.find(m => m.state === 'upcoming' &&
-    (!m.pid || !RD.state.proj || m.pid === RD.state.proj));
-  const hour = (D.MEETING && D.MEETING.hour) || '14:00';
+  const next = U.nextMeet(RD.state.proj);
+  const hour = U.meetHour(next);
 
   return `
   <div class="m-pad">

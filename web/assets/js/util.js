@@ -93,6 +93,78 @@ RD.util = {
     return {cls:'', text:this.md(t.due)};
   },
 
+  /* ------------------------------------------------------------ 组会
+     一场组会由若干课题的参与行组成，材料挂的是行 id；对外统一用场次 id。 */
+  meetHour(m){
+    return (m && m.hour) || (RD.data.MEETING && RD.data.MEETING.hour) || '14:00';
+  },
+
+  meetOf(periodID){
+    if (!periodID) return null;
+    const list = RD.data.MEETINGS || [];
+    return list.find(m => m.id === periodID) ||
+           list.find(m => (m.rows || []).some(r => r.id === periodID)) || null;
+  },
+
+  inMeet(m, periodID){
+    if (!m || !periodID) return false;
+    return m.id === periodID || (m.rows || []).some(r => r.id === periodID);
+  },
+
+  nextMeet(pid){
+    return (RD.data.MEETINGS || [])
+      .filter(m => m.state === 'upcoming' && (!pid || (m.pids || []).indexOf(pid) >= 0))
+      .sort((a, b) => (a.date + a.hour).localeCompare(b.date + b.hour))[0] || null;
+  },
+
+  /* 组会显示名：日志、课题页、组会页共用 */
+  meetLabel(periodID){
+    const m = this.meetOf(periodID);
+    return m ? m.label + ' · ' + m.date : '未挂组会';
+  },
+
+  /* 复制到剪贴板，带 textarea 兜底（非安全上下文也能用） */
+  copy(text, okMsg){
+    const done = () => RD.ui.toast(okMsg || '已复制');
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        done();
+      } catch(e){
+        RD.ui.toast('复制失败');
+      }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, fallback);
+      return;
+    }
+    fallback();
+  },
+
+  /* 任务行：概览和课题页共用 */
+  taskRow(t){
+    const d = this.dueMeta(t);
+    const isDone = t.status === 'done';
+    return `
+  <div class="task-row ${isDone ? 'is-done' : ''}" onclick="RD.util.toggleTask('${t.id}')">
+    <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 6L9 17l-5-5"/></svg></div>
+    <div class="task-main">
+      <div class="task-title">${this.esc(t.title)}</div>
+      <div class="task-meta">
+        <span class="chip is-line">${this.esc(t.tag || '任务')}</span>
+      </div>
+    </div>
+    <div class="task-right"><span class="due ${d.cls}">${d.text}</span></div>
+  </div>`;
+  },
+
   setTheme(id){
     RD.state.theme = id;
     document.documentElement.dataset.theme = id;

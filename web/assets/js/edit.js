@@ -15,6 +15,8 @@
   var esc = U.esc;
   var api = RD.api.req;
   var post = RD.api.post;
+  var ED = RD.editData;
+  var Doc = RD.editDoc;
 
   /* ------------------------------------------------------------ toast */
 
@@ -86,74 +88,20 @@
   var hIdx = -1;
 
   state.id = new URLSearchParams(location.search).get("id") || "";
+  var bootPid = new URLSearchParams(location.search).get("pid") || "";
 
   /* ------------------------------------------------------------ 工具 */
 
-  function pad(n) {
-    return (n < 10 ? "0" : "") + n;
-  }
+  /* 纯文档工具抽到 edit-doc.js，这里保留局部名字，下面调用不用改 */
 
-  function today() {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit"
-    }).format(new Date());
-  }
-
-  function parseSection(html) {
-    var box = document.createElement("div");
-    box.innerHTML = html;
-    var el = box.firstElementChild;
-    return el && el.tagName === "SECTION" ? el : null;
-  }
-
-  function slideTitle(html) {
-    var el = parseSection(html);
-    if (!el) return "空白页";
-
-    var head = el.querySelector("h1, h2, h3");
-    var text = head ? head.textContent : el.textContent;
-    text = String(text || "").replace(/\s+/g, " ").trim();
-
-    if (text.length > 24) text = text.slice(0, 24) + "…";
-    return text || "空白页";
-  }
-
-  function layoutTag(html) {
-    if (/class="[^"]*\bsplit\b/.test(html)) return "分栏";
-    if (/class="[^"]*\btable\b/.test(html)) return "表格";
-    if (/class="[^"]*\bsteps\b/.test(html)) return "步骤";
-    if (/class="[^"]*\btimeline\b/.test(html)) return "时间线";
-    if (/class="[^"]*\bmetric\b/.test(html)) return "指标";
-    if (/<img\b/i.test(html)) return "图片";
-    if (/class="[^"]*\bcard\b/.test(html)) return "卡片";
-    if (/class="[^"]*\bquote\b/.test(html)) return "引用";
-    if (/class="[^"]*\bcode\b/.test(html)) return "代码";
-    return "文本";
-  }
-
-  function sectionNotes(html) {
-    var el = parseSection(html);
-    return el ? el.getAttribute("data-notes") || "" : "";
-  }
-
-  // 隐藏标记直接挂在 section 上，跟讲稿一样不用另存一份状态
-  function slideHidden(html) {
-    var el = parseSection(html);
-    return !!(el && el.getAttribute("data-hidden"));
-  }
-
-  // 讲稿存在 notes 列里，但编辑器内部统一走 section 的 data-notes 属性，
-  // 这样复制 / 拖拽 / 撤销都不用额外同步一份数组。
-  function withNotes(html, notes) {
-    var el = parseSection(html);
-    if (!el) return html;
-    if (notes) el.setAttribute("data-notes", notes);
-    else el.removeAttribute("data-notes");
-    return el.outerHTML;
-  }
+  var pad = Doc.pad;
+  var today = Doc.today;
+  var parseSection = Doc.parseSection;
+  var slideTitle = Doc.slideTitle;
+  var layoutTag = Doc.layoutTag;
+  var sectionNotes = Doc.sectionNotes;
+  var slideHidden = Doc.slideHidden;
+  var withNotes = Doc.withNotes;
 
   /* ------------------------------------------------------------ 加载 */
 
@@ -225,16 +173,7 @@
 
   /* ------------------------------------------------------------ 画布 */
 
-  var EDIT_CSS = [
-    "html{overflow:hidden}",
-    "html,body{margin:0;padding:0;background:var(--surface)}",
-    "body{font-family:var(--sans);font-size:15px;line-height:1.72;color:var(--body)}",
-    ".slide{max-width:none;margin:0;padding:44px 56px 60px;min-height:520px;outline:none}",
-    ".slide:focus{outline:none}",
-    "a{cursor:default}",
-    "::selection{background:rgba(59,91,219,.16)}",
-    "[data-blk-hover]{outline:1px dashed rgba(59,91,219,.5);outline-offset:8px;border-radius:2px}"
-  ].join("");
+  var EDIT_CSS = ED.EDIT_CSS;
 
   function frameDoc(html) {
     var theme = document.documentElement.dataset.theme || "default";
@@ -677,9 +616,9 @@
 
   /* ------------------------------------------------------------ 目标 */
 
-  var TEXT_TAGS = { H1: 1, H2: 1, H3: 1, H4: 1, P: 1, LI: 1, TH: 1, TD: 1, FIGCAPTION: 1, CODE: 1, FOOTER: 1 };
-  var TEXT_CLASSES = ["metric-value", "callout-title", "takeaway", "badge", "quote"];
-  var BOX_SEL = ".grid, .steps, .timeline, .table-wrap, ul, ol";
+  var TEXT_TAGS = ED.TEXT_TAGS;
+  var TEXT_CLASSES = ED.TEXT_CLASSES;
+  var BOX_SEL = ED.BOX_SEL;
 
   function elOf(node) {
     return node && (node.nodeType === 1 ? node : node.parentElement);
@@ -919,13 +858,9 @@
 
   /* ------------------------------------------------------------ 结构 */
 
-  var TABLE_ACTS = [
-    { key: "row+", label: "加行" }, { key: "row-", label: "删行" },
-    { key: "col+", label: "加列" }, { key: "col-", label: "删列" },
-    { key: "table-", label: "删表", danger: true }
-  ];
-  var ITEM_ACTS = [{ key: "item+", label: "加项" }, { key: "item-", label: "删项", danger: true }];
-  var IMG_ACTS = [{ key: "img+", label: "换图" }, { key: "img-", label: "删图", danger: true }];
+  var TABLE_ACTS = ED.TABLE_ACTS;
+  var ITEM_ACTS = ED.ITEM_ACTS;
+  var IMG_ACTS = ED.IMG_ACTS;
 
   function structDef(t) {
     if (t.cell) return TABLE_ACTS;
@@ -1091,39 +1026,7 @@
 
   /* ------------------------------------------------------------ 插入 */
 
-  var TPL = {
-    h2: "<h2>小标题</h2>",
-    p: "<p>正文内容。</p>",
-    ul: "<ul><li>要点一</li><li>要点二</li><li>要点三</li></ul>",
-    split: '<div class="split"><div><h3>左栏</h3><p>左栏内容。</p></div><div><h3>右栏</h3><p>右栏内容。</p></div></div>',
-    cards: '<div class="grid">' +
-      '<div class="card"><h3>卡片一</h3><p>说明。</p></div>' +
-      '<div class="card"><h3>卡片二</h3><p>说明。</p></div>' +
-      '<div class="card"><h3>卡片三</h3><p>说明。</p></div>' +
-      "</div>",
-    metrics: '<div class="grid">' +
-      '<div class="metric"><p class="metric-label">指标</p><p class="metric-value">00</p><p class="metric-note">说明</p></div>' +
-      '<div class="metric"><p class="metric-label">指标</p><p class="metric-value">00</p><p class="metric-note">说明</p></div>' +
-      '<div class="metric"><p class="metric-label">指标</p><p class="metric-value">00</p><p class="metric-note">说明</p></div>' +
-      "</div>",
-    steps: '<div class="steps">' +
-      '<div class="step"><span class="no">01</span><h3>第一步</h3><p>说明。</p></div>' +
-      '<div class="step"><span class="no">02</span><h3>第二步</h3><p>说明。</p></div>' +
-      '<div class="step"><span class="no">03</span><h3>第三步</h3><p>说明。</p></div>' +
-      "</div>",
-    timeline: '<ul class="timeline">' +
-      '<li class="timeline-item"><span class="timeline-date">第一阶段</span><h4>做了什么</h4><p>说明。</p></li>' +
-      '<li class="timeline-item"><span class="timeline-date">第二阶段</span><h4>做了什么</h4><p>说明。</p></li>' +
-      "</ul>",
-    table: '<div class="table-wrap"><table class="table">' +
-      "<thead><tr><th>项目</th><th>结果</th></tr></thead>" +
-      "<tbody><tr><td>—</td><td>—</td></tr><tr><td>—</td><td>—</td></tr></tbody>" +
-      "</table></div>",
-    quote: '<blockquote class="quote"><p>引用一句话。</p><footer>—— 出处</footer></blockquote>',
-    callout: '<div class="callout"><p class="callout-title">提示</p><p>内容。</p></div>',
-    takeaway: '<p class="takeaway">结论一句话。</p>',
-    code: '<div class="code"><div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span>文件名</span></div><pre><code>code</code></pre></div>'
-  };
+  var TPL = ED.TPL;
 
   function insert(html) {
     if (!sec) return;
@@ -1238,6 +1141,7 @@
       date: els.date.value,
       note: state.note,
       styles: els.styles.value,
+      project_id: state.id ? "" : bootPid,
       pages: state.slides.map(function (html, i) {
         return { ord: i + 1, html: html, notes: sectionNotes(html) };
       })

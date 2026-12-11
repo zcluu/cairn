@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,7 +73,7 @@ func (s *Store) CreateTaskEx(pid, title, due, tag, detail string, priority int) 
 	auto := 0
 	if due == "" {
 		if p, ok := s.NextPeriod(pid); ok {
-			periodID, due, auto, status = p.ID, p.Date, 1, "doing"
+			periodID, due, auto, status = p.RowID, p.Date, 1, "doing"
 		}
 	}
 	_, err := s.DB.Exec(`INSERT INTO tasks(id,project_id,title,status,due,tag,priority,detail,period_id,auto,created_at,updated_at)
@@ -173,14 +174,29 @@ func (s *Store) UpdateDeckMeta(id, name, note, date string) error {
 	return err
 }
 
+// SetPeriodState 改组会状态。场次 id 会改同一天同一时刻的所有课题行。
 func (s *Store) SetPeriodState(id, state string) error {
+	if at, hour, ok := ParseSessionID(id); ok {
+		_, err := s.DB.Exec(`UPDATE periods SET state=? WHERE at=? AND hour=?`, state, at, hour)
+		return err
+	}
 	_, err := s.DB.Exec(`UPDATE periods SET state=? WHERE id=?`, state, id)
 	return err
 }
 
-func (s *Store) SetPeriodAt(id, at string) error {
+// SetPeriodAt 改组会日期，返回新的场次 id。场次 id 会改整场。
+func (s *Store) SetPeriodAt(id, at string) (string, error) {
+	if oldAt, hour, ok := ParseSessionID(id); ok {
+		_, err := s.DB.Exec(`UPDATE periods SET at=?, state='upcoming' WHERE at=? AND hour=?`, at, oldAt, hour)
+		return SessionID(at, hour), err
+	}
+	var hour string
+	_ = s.DB.QueryRow(`SELECT COALESCE(hour,'') FROM periods WHERE id=?`, id).Scan(&hour)
+	if hour == "" {
+		hour = s.MeetingConfig().Hour
+	}
 	_, err := s.DB.Exec(`UPDATE periods SET at=?, state='upcoming' WHERE id=?`, at, id)
-	return err
+	return SessionID(at, hour), err
 }
 
 // shortStamp 把 RFC3339 收成「01-02 15:04」，时间线里够用。
@@ -197,16 +213,41 @@ func (s *Store) SetDeckPeriod(id, periodID string) error {
 	return err
 }
 
+// SetDeckProject 把 deck 归到某课题。
+func (s *Store) SetDeckProject(id, projectID string) error {
+	_, err := s.DB.Exec(`UPDATE decks SET project_id=?, updated_at=? WHERE id=?`,
+		projectID, Now().Format(time.RFC3339), id)
+	return err
+}
+
+// SetFileProject 把文件归到某课题。
+func (s *Store) SetFileProject(id, projectID string) error {
+	_, err := s.DB.Exec(`UPDATE files SET project_id=? WHERE id=?`, projectID, id)
+	return err
+}
+
 // SetFilePeriod 把文件挂到某次组会。
 func (s *Store) SetFilePeriod(id, periodID string) error {
 	_, err := s.DB.Exec(`UPDATE files SET period_id=? WHERE id=?`, periodID, id)
 	return err
 }
 
-// FilesByPeriod 读一次组会挂着的材料。
+// FilesByPeriod 读一场组会挂着的材料（场次 id 会汇总所有课题行）。
 func (s *Store) FilesByPeriod(periodID string) ([]model.File, error) {
-	rows, err := s.DB.Query(`SELECT id,name,kind,size,mount,source,created_at FROM files
-		WHERE period_id=? ORDER BY created_at DESC`, periodID)
+	ids, err := s.periodRowIDs(periodID)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return []model.File{}, nil
+	}
+	q := `SELECT id,name,kind,size,mount,source,created_at,COALESCE(period_id,''),COALESCE(project_id,'')
+		FROM files WHERE period_id IN (?` + strings.Repeat(",?", len(ids)-1) + `) ORDER BY created_at DESC`
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +256,7 @@ func (s *Store) FilesByPeriod(periodID string) ([]model.File, error) {
 	for rows.Next() {
 		var f model.File
 		var at string
-		if err := rows.Scan(&f.ID, &f.Name, &f.Kind, &f.Size, &f.Mount, &f.From, &at); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &f.Kind, &f.Size, &f.Mount, &f.From, &at, &f.PeriodID, &f.PID); err != nil {
 			return nil, err
 		}
 		f.Date = shortStamp(at)
@@ -242,7 +283,7 @@ func meetingEndedAt(at, hour string, now time.Time) bool {
 	return now.Hour() > hh || (now.Hour() == hh && now.Minute() >= mm)
 }
 
-// NextPeriod 取某课题下一次还没开的组会：优先本课题，其次所有课题共用的。
+// NextPeriod 取某课题下一次还没开的组会。
 func (s *Store) NextPeriod(pid string) (model.Meeting, bool) {
 	return s.queryPeriod(Today(), pid)
 }
@@ -253,63 +294,81 @@ func (s *Store) NextPeriodAfter(pid, date string) (model.Meeting, bool) {
 }
 
 // queryPeriod 从 from 起往后找第一场还没结束的组会。
+// 返回场次级 Meeting，同时带 RowID：任务要绑到本课题的参与行上。
 func (s *Store) queryPeriod(from, pid string) (model.Meeting, bool) {
-	hour := s.MeetingConfig().Hour
 	now := Now()
-	rows, err := s.DB.Query(`SELECT id,COALESCE(project_id,''),label,at FROM periods
-		WHERE at>=? AND state NOT IN ('paused','skipped') AND (project_id=? OR project_id='')
-		ORDER BY at ASC`, from, pid)
+	fallbackHour := s.MeetingConfigFor(pid).Hour
+	rows, err := s.DB.Query(`SELECT id,COALESCE(project_id,''),label,at,COALESCE(hour,'') FROM periods
+		WHERE at>=? AND state NOT IN ('paused','skipped') AND COALESCE(project_id,'')=?
+		ORDER BY at ASC, hour ASC`, from, pid)
 	if err != nil {
 		return model.Meeting{}, false
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var m model.Meeting
-		if err := rows.Scan(&m.ID, &m.PID, &m.Label, &m.Date); err != nil {
+		var rowID, rowPID, label, at, hour string
+		if err := rows.Scan(&rowID, &rowPID, &label, &at, &hour); err != nil {
 			return model.Meeting{}, false
 		}
-		if meetingEndedAt(m.Date, hour, now) {
+		if hour == "" {
+			hour = fallbackHour
+		}
+		if meetingEndedAt(at, hour, now) {
 			continue
 		}
-		return m, true
+		return model.Meeting{
+			ID: SessionID(at, hour), RowID: rowID, PID: rowPID,
+			Date: at, Hour: hour, Label: label, State: "upcoming",
+			PIDs: []string{rowPID}, Rows: []model.MeetingRow{{ID: rowID, PID: rowPID}},
+		}, true
 	}
 	return model.Meeting{}, false
 }
 
 // RolloverTasks 组会被跳过/暂停后，把它挂着的任务顺延到同课题的下一次组会。
-// 截止日跟着组会走的任务一起改；手动定过截止日的只换组会，不动日期。
+// 场次 id 会逐课题处理；截止日跟着组会走的任务一起改，手动定过的不动日期。
 func (s *Store) RolloverTasks(periodID string) error {
-	var pid, date string
-	if err := s.DB.QueryRow(`SELECT COALESCE(project_id,''),at FROM periods WHERE id=?`, periodID).
-		Scan(&pid, &date); err != nil {
+	rows, err := s.SessionRows(periodID)
+	if err != nil {
 		return err
 	}
-	next, ok := s.NextPeriodAfter(pid, date)
-	if !ok {
-		return nil
+	for _, r := range rows {
+		var date string
+		if err := s.DB.QueryRow(`SELECT at FROM periods WHERE id=?`, r.ID).Scan(&date); err != nil {
+			continue
+		}
+		next, ok := s.NextPeriodAfter(r.PID, date)
+		if !ok || next.RowID == "" {
+			continue
+		}
+		if _, err := s.DB.Exec(`UPDATE tasks
+			SET period_id=?, due=CASE WHEN COALESCE(auto,0)=1 THEN ? ELSE due END, updated_at=?
+			WHERE period_id=? AND status<>'done'`,
+			next.RowID, next.Date, Now().Format(time.RFC3339), r.ID); err != nil {
+			return err
+		}
 	}
-	_, err := s.DB.Exec(`UPDATE tasks
-		SET period_id=?, due=CASE WHEN COALESCE(auto,0)=1 THEN ? ELSE due END, updated_at=?
-		WHERE period_id=? AND status<>'done'`,
-		next.ID, next.Date, Now().Format(time.RFC3339), periodID)
-	return err
+	return nil
 }
 
 // closePastMeetingTasks 组会开完，跟着组会走的任务自动收尾。
 // 只动 auto=1 的任务：手动定过截止日的任务仍归用户自己控制。
 func (s *Store) closePastMeetingTasks() error {
-	hour := s.MeetingConfig().Hour
 	now := Now()
-	rows, err := s.DB.Query(`SELECT id,at FROM periods WHERE state NOT IN ('paused','skipped')`)
+	fallbackHour := s.MeetingConfig().Hour
+	rows, err := s.DB.Query(`SELECT id,at,COALESCE(hour,'') FROM periods WHERE state NOT IN ('paused','skipped')`)
 	if err != nil {
 		return err
 	}
 	ids := []string{}
 	for rows.Next() {
-		var id, at string
-		if err := rows.Scan(&id, &at); err != nil {
+		var id, at, hour string
+		if err := rows.Scan(&id, &at, &hour); err != nil {
 			rows.Close()
 			return err
+		}
+		if hour == "" {
+			hour = fallbackHour
 		}
 		if meetingEndedAt(at, hour, now) {
 			ids = append(ids, id)
@@ -329,23 +388,75 @@ func (s *Store) closePastMeetingTasks() error {
 	return err
 }
 
-// AttachToPeriod 把 deck / 任务 / 文件挂到某次组会。
+// AttachToPeriod 把 deck / 任务 / 文件挂到某场组会。
+// 材料本身有课题就挂到该课题的参与行；没有就补一行，确保联合组会不会丢材料。
 func (s *Store) AttachToPeriod(kind, id, periodID string) error {
-	switch kind {
-	case "deck":
-		_, err := s.DB.Exec(`UPDATE decks SET period_id=? WHERE id=?`, periodID, id)
-		return err
-	case "file":
-		_, err := s.DB.Exec(`UPDATE files SET period_id=? WHERE id=?`, periodID, id)
-		return err
-	case "task":
-		var date string
-		if err := s.DB.QueryRow(`SELECT at FROM periods WHERE id=?`, periodID).Scan(&date); err != nil {
+	at, hour, ok := ParseSessionID(periodID)
+	if !ok {
+		// 兼容旧的单行 id：转成场次再处理
+		if err := s.DB.QueryRow(`SELECT at,COALESCE(hour,'') FROM periods WHERE id=?`, periodID).
+			Scan(&at, &hour); err != nil {
 			return err
 		}
+		if hour == "" {
+			hour = s.MeetingConfig().Hour
+			if _, err := s.DB.Exec(`UPDATE periods SET hour=? WHERE id=?`, hour, periodID); err != nil {
+				return err
+			}
+		}
+		periodID = SessionID(at, hour)
+	}
+	at, hour, _ = ParseSessionID(periodID)
+
+	var pid string
+	switch kind {
+	case "deck":
+		_ = s.DB.QueryRow(`SELECT COALESCE(project_id,'') FROM decks WHERE id=?`, id).Scan(&pid)
+	case "file":
+		_ = s.DB.QueryRow(`SELECT COALESCE(project_id,'') FROM files WHERE id=?`, id).Scan(&pid)
+	case "task":
+		_ = s.DB.QueryRow(`SELECT COALESCE(project_id,'') FROM tasks WHERE id=?`, id).Scan(&pid)
+	case "note":
+		if nid, err := strconv.ParseInt(id, 10, 64); err == nil {
+			_ = s.DB.QueryRow(`SELECT COALESCE(project_id,'') FROM notes WHERE id=?`, nid).Scan(&pid)
+		}
+	default:
+		return fmt.Errorf("不支持的类型：%s", kind)
+	}
+	if pid == "" {
+		_ = s.DB.QueryRow(`SELECT id FROM projects ORDER BY created_at LIMIT 1`).Scan(&pid)
+	}
+	if pid != "" {
+		if err := s.EnsureParticipation(periodID, pid); err != nil {
+			return err
+		}
+	}
+
+	var rowID string
+	if err := s.DB.QueryRow(`SELECT id FROM periods WHERE at=? AND hour=? AND COALESCE(project_id,'')=?
+		ORDER BY id LIMIT 1`, at, hour, pid).Scan(&rowID); err != nil {
+		return err
+	}
+
+	switch kind {
+	case "deck":
+		_, err := s.DB.Exec(`UPDATE decks SET period_id=? WHERE id=?`, rowID, id)
+		return err
+	case "file":
+		_, err := s.DB.Exec(`UPDATE files SET period_id=? WHERE id=?`, rowID, id)
+		return err
+	case "note":
+		nid, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return err
+		}
+		_, err = s.DB.Exec(`UPDATE notes SET period_id=?, updated_at=? WHERE id=?`,
+			rowID, Now().Format(time.RFC3339), nid)
+		return err
+	case "task":
 		_, err := s.DB.Exec(`UPDATE tasks
 			SET period_id=?, due=CASE WHEN COALESCE(auto,0)=1 THEN ? ELSE due END, updated_at=?
-			WHERE id=?`, periodID, date, Now().Format(time.RFC3339), id)
+			WHERE id=?`, rowID, at, Now().Format(time.RFC3339), id)
 		return err
 	}
 	return fmt.Errorf("不支持的类型：%s", kind)

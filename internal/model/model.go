@@ -8,6 +8,9 @@ type Project struct {
 	Stage    string `json:"stage"`
 	Role     string `json:"role"`
 	Progress int    `json:"progress"`
+	// 组会排期：空表示继承全局设置
+	MeetingDays []int  `json:"meeting_days"`
+	MeetingHour string `json:"meeting_hour"`
 }
 
 type Task struct {
@@ -41,13 +44,29 @@ type Reminder struct {
 	Status  string `json:"status"` // pending / done / cancelled
 }
 
+type MeetingProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// MeetingRow 是某课题在这一场组会里的参与行，材料仍然挂在行 id 上。
+type MeetingRow struct {
+	ID  string `json:"id"`
+	PID string `json:"pid"`
+}
+
 type Meeting struct {
-	ID    string   `json:"id"`
-	PID   string   `json:"pid"` // 归属课题；空表示所有课题共用
-	Date  string   `json:"date"`
-	Label string   `json:"label"`
-	Items []string `json:"items"`
-	State string   `json:"state"` // upcoming / archived / paused / skipped
+	ID       string           `json:"id"`  // 场次 id：s_2026-12-14_1400
+	PID      string           `json:"pid"` // 第一个课题，兼容旧调用
+	Date     string           `json:"date"`
+	Hour     string           `json:"hour"`
+	Label    string           `json:"label"`
+	Items    []string         `json:"items"`
+	State    string           `json:"state"` // upcoming / archived / paused / skipped
+	PIDs     []string         `json:"pids"`
+	Projects []MeetingProject `json:"projects"`
+	Rows     []MeetingRow     `json:"rows"`
+	RowID    string           `json:"row_id,omitempty"` // 当前课题的参与行，任务绑定时用
 }
 
 // MeetingConfig 是组会安排，下发到前端用于显示开会时间。
@@ -59,6 +78,7 @@ type MeetingConfig struct {
 
 type Deck struct {
 	ID       string `json:"id"`
+	PID      string `json:"pid"`
 	Name     string `json:"name"`
 	Pages    int    `json:"pages"`
 	Rev      int    `json:"rev"`
@@ -120,6 +140,7 @@ type Journal struct {
 	Title    string `json:"title"`
 	Content  string `json:"content"`
 	PeriodID string `json:"period_id"`
+	PID      string `json:"pid"`
 	T        string `json:"t"` // 相对时间，前端直接显示
 }
 
@@ -133,6 +154,7 @@ type File struct {
 	Date     string `json:"date"`
 	URL      string `json:"url"`
 	PeriodID string `json:"period_id"`
+	PID      string `json:"pid"`
 }
 
 type Output struct {

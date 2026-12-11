@@ -2,6 +2,7 @@ package store
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"time"
@@ -23,40 +24,36 @@ func humanSize(n int64) string {
 	}
 }
 
-// relTime 把 RFC3339 时间转成「今天 14:22 / 昨天 20:14 / 11-25 19:40」
-func relTime(rfc string) string {
-	t, err := time.Parse(time.RFC3339, rfc)
-	if err != nil {
-		return rfc
-	}
-	t = t.In(CST)
-	now := Now()
-	dy := daysBetween(t, now)
-	switch {
-	case dy == 0:
-		return "今天 " + t.Format("15:04")
-	case dy == 1:
-		return "昨天 " + t.Format("15:04")
-	default:
-		return t.Format("01-02 15:04")
-	}
+// scalar 读单列查询，省去每个调用点重复声明变量再 Scan。
+func scalar[T any](db *sql.DB, q string, args ...any) (T, error) {
+	var out T
+	err := db.QueryRow(q, args...).Scan(&out)
+	return out, err
 }
 
+// relTime 把 RFC3339 时间转成「今天 14:22 / 昨天 20:14 / 11-25 19:40」
+func relTime(rfc string) string { return relTimeAt(rfc, false) }
+
 // relTimeSec 同 relTime，但精确到秒，用于进展时间线。
-func relTimeSec(rfc string) string {
+func relTimeSec(rfc string) string { return relTimeAt(rfc, true) }
+
+func relTimeAt(rfc string, withSec bool) string {
+	layout := "15:04"
+	if withSec {
+		layout = "15:04:05"
+	}
 	t, err := time.Parse(time.RFC3339, rfc)
 	if err != nil {
 		return rfc
 	}
 	t = t.In(CST)
-	dy := daysBetween(t, Now())
-	switch {
+	switch dy := daysBetween(t, Now()); {
 	case dy == 0:
-		return "今天 " + t.Format("15:04:05")
+		return "今天 " + t.Format(layout)
 	case dy == 1:
-		return "昨天 " + t.Format("15:04:05")
+		return "昨天 " + t.Format(layout)
 	default:
-		return t.Format("01-02 15:04:05")
+		return t.Format("01-02 " + layout)
 	}
 }
 

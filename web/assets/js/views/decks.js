@@ -15,7 +15,7 @@ RD.views.decks = function(){
       </div>
       <div class="spacer"></div>
       ${desk ? '' : '<a class="btn" href="/mobile">手机遥控</a>'}
-      <a class="btn is-primary" href="/edit">新建 deck</a>
+      <a class="btn is-primary" href="${RD.href('/edit?pid=' + encodeURIComponent(RD.state.proj))}">新建 deck</a>
     </div>
 
     <div class="tabs">
@@ -349,38 +349,10 @@ async function stopShare(){
 
 function copyShareLink(){
   if (!shareCurrent) return;
-  copyShareText(shareURL(shareCurrent), '链接已复制');
+  RD.util.copy(shareURL(shareCurrent), '链接已复制');
 }
 
 function copyShareKey(){
   if (!shareCurrent) return;
-  copyShareText(shareCurrent.key, '密钥已复制');
-}
-
-function copyShareText(text, okMsg){
-  if (!text) return;
-  if (navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(
-      () => RD.ui.toast(okMsg),
-      () => copyShareFallback(text, okMsg)
-    );
-    return;
-  }
-  copyShareFallback(text, okMsg);
-}
-
-function copyShareFallback(text, okMsg){
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  try {
-    document.execCommand('copy');
-    RD.ui.toast(okMsg);
-  } catch(e){
-    RD.ui.toast('复制失败');
-  }
-  ta.remove();
+  RD.util.copy(shareCurrent.key, '密钥已复制');
 }

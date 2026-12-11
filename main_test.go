@@ -182,6 +182,53 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("meeting config roundtrip failed: %v", cfg)
 	}
 
+	// 同一时刻的课题并成一场；不同时刻分开；日志写场次 id 会落到本课题的参与行
+	_, p2, _ := call(http.MethodPost, "/api/projects", `{"name":"并场课题","stage":"调研"}`)
+	p2id, _ := p2["id"].(string)
+	call(http.MethodPut, "/api/projects/"+p2id, `{"meeting_days":"1,4","meeting_hour":"14:00"}`)
+	_, b3, _ := call(http.MethodGet, "/api/bootstrap", "")
+	merged := 0
+	var sessionID, p2row string
+	for _, v := range b3["meetings"].([]any) {
+		m := v.(map[string]any)
+		pids, _ := m["pids"].([]any)
+		if m["hour"] == "14:00" && len(pids) > 1 {
+			merged++
+			sessionID = m["id"].(string)
+			for _, r := range m["rows"].([]any) {
+				row := r.(map[string]any)
+				if row["pid"] == p2id {
+					p2row, _ = row["id"].(string)
+				}
+			}
+		}
+	}
+	if merged == 0 || sessionID == "" || p2row == "" {
+		t.Fatalf("same-hour projects should share one meeting: %v", b3["meetings"])
+	}
+
+	_, p3, _ := call(http.MethodPost, "/api/projects", `{"name":"分场课题","stage":"调研"}`)
+	p3id, _ := p3["id"].(string)
+	call(http.MethodPut, "/api/projects/"+p3id, `{"meeting_days":"1,4","meeting_hour":"15:00"}`)
+	_, b4, _ := call(http.MethodGet, "/api/bootstrap", "")
+	separate := false
+	for _, v := range b4["meetings"].([]any) {
+		m := v.(map[string]any)
+		pids, _ := m["pids"].([]any)
+		if m["hour"] == "15:00" && len(pids) == 1 && pids[0] == p3id {
+			separate = true
+		}
+	}
+	if !separate {
+		t.Fatalf("different hour should be a separate meeting: %v", b4["meetings"])
+	}
+
+	call(http.MethodPost, "/api/notes", `{"title":"并场日志","content":"写进并场","period_id":"`+sessionID+`","project_id":"`+p2id+`"}`)
+	_, _, rawN := call(http.MethodGet, "/api/notes", "")
+	if !strings.Contains(rawN, `"pid":"`+p2id+`"`) || !strings.Contains(rawN, `"period_id":"`+p2row+`"`) {
+		t.Fatalf("note should land on the project's own row: %s", rawN)
+	}
+
 	_, settings2, _ := call(http.MethodGet, "/api/settings", "")
 	if len(settings2["token"].(string)) != 32 {
 		t.Fatalf("settings should expose the token: %v", settings2)
@@ -202,17 +249,28 @@ func TestSmoke(t *testing.T) {
 		{"/assets/js/views/decks.js", "跳到遥控器"},
 		{"/assets/js/views/tasks.js", "组会 "},
 		{"/notes", "views/notes.js"},
+		{"/project", "views/project.js"},
+		{"/assets/js/views/project.js", "RD.views.project"},
+		{"/assets/js/api.js", "meetingProjects"},
+		{"/assets/js/views/meetings.js", "newMeeting"},
 		{"/assets/js/views/notes.js", "noteEditorFor"},
+		{"/assets/js/views/notes.js", "noteProjectChange"},
 		{"/desktop/overlay.js", "s.device"},
 		{"/desktop/settings.js", "overlay_idle_minutes"},
 		{"/assets/css/views.css", "手机适配"},
 		{"/assets/css/edit.css", "max-width: 640px"},
 		{"/assets/css/deck.css", ".box > :first-child"},
 		{"/edit", `data-act="hide"`},
+		{"/edit", "edit-data.js"},
+		{"/edit", "edit-doc.js"},
 		{"/assets/js/edit.js", "toggleHide"},
-		{"/assets/js/present.js", "pageHidden"},
+		{"/assets/js/edit-data.js", "RD.editData"},
+		{"/assets/js/edit-doc.js", "RD.editDoc"},
+		{"/assets/js/deck-view.js", "pageHidden"},
+		{"/present", "deck-view.js"},
 		{"/assets/js/present.js", "action: \"ping\""},
 		{"/share/demo", "输入分享密钥"},
+		{"/share/demo", "deck-view.js"},
 		{"/assets/js/share.js", "/api/share/"},
 		{"/assets/js/views/decks.js", "openShare"},
 		{"/assets/css/share.css", ".share-gate"},

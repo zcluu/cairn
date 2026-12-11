@@ -238,12 +238,28 @@ RD.api = (function(){
   const saveSettings = body => post('/api/settings', body).then(reload);
   const testNotify = () => post('/api/notify/test');
 
+  /* 课题与组会 */
+  function updateProject(id, body){
+    return req('/api/projects/' + encodeURIComponent(id), {method:'PUT',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(reload);
+  }
+  const createMeeting = body => post('/api/meetings', body).then(reload);
+  const meetingProjects = (id, body) =>
+    post('/api/meetings/' + encodeURIComponent(id) + '/projects', body).then(reload);
+  const setDeckProject = (id, pid) =>
+    req('/api/decks/' + encodeURIComponent(id) + '/project', {method:'PUT',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({project_id: pid})}).then(reload);
+  const setFileProject = (id, pid) =>
+    req('/api/files/' + encodeURIComponent(id) + '/project', {method:'PUT',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({project_id: pid})}).then(reload);
+
   async function upload(fileObj, meta){
     await init();
     const fd = new FormData();
     fd.append('file', fileObj);
     fd.append('mount', meta.mount || '');
     fd.append('source', meta.source || '');
+    fd.append('project_id', meta.project_id || '');
     const res = await fetch(base + '/api/files', {
       method:'POST',
       body:fd,
@@ -288,6 +304,7 @@ RD.api = (function(){
 
   return {req, post, load, reload, toggleTask, toggleRule,
           createTask, createProject, createDeck, saveSettings, testNotify,
+          updateProject, createMeeting, meetingProjects, setDeckProject, setFileProject,
           createNote, updateNote, deleteNote,
           upload, digest, remote, connect,
           init, file, href, isDesktop, info, fixLinks, watchLinks};

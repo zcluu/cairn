@@ -164,9 +164,10 @@ func TestEveryToolCallable(t *testing.T) {
 	callOK(t, s, "reminder_cancel", map[string]any{"id": rem["id"]})
 
 	// 一次组会
-	period := "p_test_meeting"
-	if _, err := st.DB.Exec(`INSERT INTO periods(id,project_id,label,at,state) VALUES(?,?,?,?,?)`,
-		period, pid, "第 12 周组会", store.Today(), "upcoming"); err != nil {
+	hour := "14:00"
+	period := store.SessionID(store.Today(), hour)
+	if _, err := st.DB.Exec(`INSERT INTO periods(id,project_id,label,at,hour,state) VALUES(?,?,?,?,?,?)`,
+		"m_test", pid, "第 12 周组会", store.Today(), hour, "upcoming"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -230,7 +231,7 @@ func TestEveryToolCallable(t *testing.T) {
 	// 人工日志：进 notes，不再写 events；可挂组会、可检索、可读正文
 	var note map[string]any
 	decode(t, callOK(t, s, "note_append", map[string]any{
-		"title": "消融实验记录", "content": "跑完一组消融", "period_id": period,
+		"title": "消融实验记录", "content": "跑完一组消融", "period_id": period, "project_id": pid,
 	}), &note)
 	nid := strconv.FormatInt(int64(note["id"].(float64)), 10)
 	callOK(t, s, "note_list", map[string]any{"period_id": period})
