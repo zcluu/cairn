@@ -232,9 +232,19 @@ RD.api = (function(){
   const toggleTask = id => post('/api/tasks/' + id + '/toggle').then(reload);
   const toggleRule = id => post('/api/notify/rules/' + id + '/toggle').then(reload);
 
+  const jsonReq = (url, method, body) =>
+    req(url, {method, headers:{'Content-Type':'application/json'},
+      body: body === undefined ? undefined : JSON.stringify(body)}).then(reload);
+
   const createTask = body => post('/api/tasks', body).then(reload);
+  const updateTask = (id, body) => jsonReq('/api/tasks/' + encodeURIComponent(id), 'PUT', body);
+  const deleteTask = id => req('/api/tasks/' + encodeURIComponent(id), {method:'DELETE'}).then(reload);
   const createProject = body => post('/api/projects', body).then(reload);
+  const deleteProject = id => req('/api/projects/' + encodeURIComponent(id), {method:'DELETE'}).then(reload);
   const createDeck = body => post('/api/decks', body).then(reload);
+  const updateDeck = (id, body) => jsonReq('/api/decks/' + encodeURIComponent(id), 'PUT', body);
+  const deleteDeck = id => req('/api/decks/' + encodeURIComponent(id), {method:'DELETE'}).then(reload);
+  const deleteFile = id => req('/api/files/' + encodeURIComponent(id), {method:'DELETE'}).then(reload);
   const saveSettings = body => post('/api/settings', body).then(reload);
   const testNotify = () => post('/api/notify/test');
 
@@ -244,8 +254,12 @@ RD.api = (function(){
       headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(reload);
   }
   const createMeeting = body => post('/api/meetings', body).then(reload);
+  const deleteMeeting = id => req('/api/meetings/' + encodeURIComponent(id), {method:'DELETE'}).then(reload);
   const meetingProjects = (id, body) =>
     post('/api/meetings/' + encodeURIComponent(id) + '/projects', body).then(reload);
+  const detachMaterial = (id, kind, mid) =>
+    req('/api/meetings/' + encodeURIComponent(id) + '/attach?kind=' + encodeURIComponent(kind) +
+      '&id=' + encodeURIComponent(mid), {method:'DELETE'}).then(reload);
   const setDeckProject = (id, pid) =>
     req('/api/decks/' + encodeURIComponent(id) + '/project', {method:'PUT',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify({project_id: pid})}).then(reload);
@@ -303,8 +317,10 @@ RD.api = (function(){
   }
 
   return {req, post, load, reload, toggleTask, toggleRule,
-          createTask, createProject, createDeck, saveSettings, testNotify,
-          updateProject, createMeeting, meetingProjects, setDeckProject, setFileProject,
+          createTask, updateTask, deleteTask, createProject, deleteProject,
+          createDeck, updateDeck, deleteDeck, deleteFile, saveSettings, testNotify,
+          updateProject, createMeeting, deleteMeeting, meetingProjects, detachMaterial,
+          setDeckProject, setFileProject,
           createNote, updateNote, deleteNote,
           upload, digest, remote, connect,
           init, file, href, isDesktop, info, fixLinks, watchLinks};

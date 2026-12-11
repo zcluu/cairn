@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"strings"
+
+	"researchd/internal/store"
 )
 
 // ---------------------------------------------------------------- 写接口
@@ -100,6 +102,81 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// handleUpdateTask 改任务信息：标题、课题、标签、状态、所属组会。
+func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Title     *string `json:"title"`
+		ProjectID *string `json:"project_id"`
+		Tag       *string `json:"tag"`
+		Status    *string `json:"status"`
+		PeriodID  *string `json:"period_id"`
+	}
+	if !decodeJSON(w, r, &body, 64<<10) {
+		return
+	}
+	if body.Status != nil {
+		st := *body.Status
+		if st != "todo" && st != "doing" && st != "done" {
+			writeErr(w, http.StatusBadRequest, "status 只能是 todo / doing / done")
+			return
+		}
+	}
+	p := store.TaskPatch{Title: body.Title, PID: body.ProjectID, Tag: body.Tag, Status: body.Status}
+	if err := s.st.UpdateTaskFields(id, p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// 改了课题但没指定组会：旧的组会属于原课题，先摘掉
+	if body.PeriodID == nil && body.ProjectID != nil {
+		_ = s.st.DetachFromPeriod("task", id)
+	}
+	if body.PeriodID != nil {
+		if strings.TrimSpace(*body.PeriodID) == "" {
+			if err := s.st.DetachFromPeriod("task", id); err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		} else if err := s.st.AttachToPeriod("task", id, *body.PeriodID); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	t, err := s.st.TaskByID(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	s.st.AddActivity("task", t.Title, "修改任务", "Web")
+	s.hub.Broadcast("tasks")
+	s.hub.Broadcast("meetings")
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	title := s.st.TaskTitle(id)
+	if err := s.st.DeleteTask(id); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.st.AddActivity("task", title, "删除任务", "Web")
+	s.hub.Broadcast("tasks")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.st.DeleteProject(id); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.st.AddActivity("edit", id, "删除课题", "Web")
+	s.hub.Broadcast("projects")
+	s.hub.Broadcast("meetings")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleDeckProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ProjectID string `json:"project_id"`
@@ -115,7 +192,10 @@ func (s *Server) handleDeckProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// 原来挂的组会是旧课题的场次，换课题就一起摘掉
+	_ = s.st.DetachFromPeriod("deck", r.PathValue("id"))
 	s.hub.Broadcast("decks")
+	s.hub.Broadcast("meetings")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -134,6 +214,9 @@ func (s *Server) handleFileProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// 组会挂在旧课题的场次上，换课题就一起摘掉
+	_ = s.st.DetachFromPeriod("file", r.PathValue("id"))
 	s.hub.Broadcast("files")
+	s.hub.Broadcast("meetings")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

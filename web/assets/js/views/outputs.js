@@ -45,14 +45,14 @@ RD.views.outputs = function(){
 
       <div class="panel-body" style="padding:12px 16px;border-bottom:1px solid var(--line-soft)">
         <div class="callout" style="font-size:12px">
-          deck、讲稿、文献 PDF、实验数据都在这一个库里，按「挂载点」区分归属。删除走回收站，导出按筛选打包。
+          deck、讲稿、文献 PDF、实验数据都在这一个库里，按「挂载点」区分归属。每条可以改课题或删除，导出按筛选打包。
         </div>
       </div>
 
       <div class="panel-body flush">
         <table class="table">
           <thead>
-            <tr><th style="width:40px"></th><th>文件名</th><th>挂载点</th><th>来源</th><th class="num">大小</th><th style="width:70px">时间</th></tr>
+            <tr><th style="width:40px"></th><th>文件名</th><th>挂载点</th><th>课题</th><th>来源</th><th class="num">大小</th><th style="width:70px">时间</th><th></th></tr>
           </thead>
           <tbody>
             ${D.FILES.map(f => `
@@ -60,9 +60,13 @@ RD.views.outputs = function(){
                 <td><div class="file-ico is-${f.kind}">${f.kind.toUpperCase()}</div></td>
                 <td><a class="file-name" href="${U.esc(f.url)}?dl=1">${U.esc(f.name)}</a></td>
                 <td><span class="chip is-line">${U.esc(f.mount)}</span></td>
+                <td><select class="inp" style="width:140px" onchange="fileProjectChange('${f.id}', this.value)">
+                  ${(D.PROJECTS || []).map(p => `<option value="${p.id}" ${p.id === f.pid ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('')}
+                </select></td>
                 <td class="small faint">${U.esc(f.from)}</td>
                 <td class="num mono faint">${f.size}</td>
                 <td class="small faint">${f.date}</td>
+                <td><button class="btn is-mini is-ghost" onclick="fileDelete('${f.id}')">删除</button></td>
               </tr>`).join('')}
           </tbody>
         </table>
@@ -70,3 +74,17 @@ RD.views.outputs = function(){
     </div>
   </div>`;
 };
+
+function fileProjectChange(id, pid){
+  if (!pid) return;
+  RD.api.setFileProject(id, pid)
+    .then(() => RD.ui.toast('已改课题'))
+    .catch(e => RD.ui.toast(e.message));
+}
+
+function fileDelete(id){
+  if (!confirm('删除这个文件？')) return;
+  RD.api.deleteFile(id)
+    .then(() => RD.ui.toast('已删除'))
+    .catch(e => RD.ui.toast(e.message));
+}

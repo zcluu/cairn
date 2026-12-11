@@ -202,8 +202,10 @@ RD.shell = (function(){
   }
 
   function mount(view){
-    const active = RD.views[view] ? view : 'overview';
-    RD.state.view = active;
+    const current = RD.views[view] ? view : 'overview';
+    RD.state.view = current;
+    // 课题详情页是独立页面，导航里没有 project 这一项，高亮到「课题」
+    const active = current === 'project' ? 'projects' : current;
 
     const app = document.getElementById('app');
     app.innerHTML = `

@@ -69,6 +69,50 @@ func (s *Server) writeUpload(name, mount, source, projectID string, data []byte)
 	return id, nil
 }
 
+// replaceExport 同一个 deck 反复导出时覆盖上一份，避免文件库堆同名文件。
+func (s *Server) replaceExport(name string, data []byte) (string, error) {
+	old, err := s.st.FindFiles(name, "导出")
+	if err != nil {
+		return "", err
+	}
+	id, err := s.saveFile(name, "导出", data)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range old {
+		_ = s.st.DeleteFile(f.ID)
+		if f.Path == "" {
+			continue
+		}
+		if inUse, _ := s.st.PathInUse(f.Path); !inUse {
+			_ = os.Remove(f.Path)
+		}
+	}
+	s.hub.Broadcast("files")
+	return id, nil
+}
+
+func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	name, path, err := s.st.FilePath(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "文件不存在")
+		return
+	}
+	if err := s.st.DeleteFile(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if path != "" {
+		if inUse, _ := s.st.PathInUse(path); !inUse {
+			_ = os.Remove(path)
+		}
+	}
+	s.st.AddActivity("upload", name, "删除文件", "Web")
+	s.hub.Broadcast("files")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // handleUploadTicket 签一张 10 分钟有效的上传票据：模型只把 curl 交给用户，
 // 文件字节不经过模型，大文件也不怕。
 func (s *Server) handleUploadTicket(w http.ResponseWriter, r *http.Request) {

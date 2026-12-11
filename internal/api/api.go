@@ -56,9 +56,14 @@ func (s *Server) Handler() http.Handler {
 	// 写
 	mux.HandleFunc("POST /api/tasks", s.handleCreateTask)
 	mux.HandleFunc("POST /api/tasks/{id}/toggle", s.handleToggleTask)
+	mux.HandleFunc("PUT /api/tasks/{id}", s.handleUpdateTask)
+	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleDeleteTask)
 	mux.HandleFunc("POST /api/projects", s.handleCreateProject)
 	mux.HandleFunc("PUT /api/projects/{id}", s.handleUpdateProject)
+	mux.HandleFunc("DELETE /api/projects/{id}", s.handleDeleteProject)
 	mux.HandleFunc("POST /api/decks", s.handleCreateDeck)
+	mux.HandleFunc("PUT /api/decks/{id}", s.handleUpdateDeck)
+	mux.HandleFunc("DELETE /api/decks/{id}", s.handleDeleteDeck)
 	mux.HandleFunc("PUT /api/decks/{id}/project", s.handleDeckProject)
 	mux.HandleFunc("POST /api/decks/{id}/pages", s.handleAddDeckPage)
 
@@ -75,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files", s.handleUpload)
 	mux.HandleFunc("PUT /api/files/{id}/project", s.handleFileProject)
 	mux.HandleFunc("GET /api/files/{id}", s.handleDownload)
+	mux.HandleFunc("DELETE /api/files/{id}", s.handleDeleteFile)
 	mux.HandleFunc("POST /api/agent/hook", s.handleAgentHook)
 	mux.HandleFunc("POST /api/remote", s.handleRemote)
 	mux.HandleFunc("GET /api/remote", s.handleGetRemote)
@@ -92,6 +98,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/meetings/{id}/projects", s.handleMeetingProjects)
 	mux.HandleFunc("POST /api/meetings/{id}/state", s.handlePeriodState)
 	mux.HandleFunc("POST /api/meetings/{id}/attach", s.handlePeriodAttach)
+	mux.HandleFunc("DELETE /api/meetings/{id}/attach", s.handlePeriodDetach)
+	mux.HandleFunc("DELETE /api/meetings/{id}", s.handleDeleteMeeting)
 
 	// 钩子安装器（公开下载，脚本里没有密钥）
 	mux.HandleFunc("GET /install.sh", s.handleAsset)

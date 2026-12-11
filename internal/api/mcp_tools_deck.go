@@ -320,7 +320,7 @@ func (s *Server) exportDeck(id string) (string, bool) {
 		"</head>\n<body>\n<div class=\"viewer\">\n" + pages.String() + "</div>\n</body>\n</html>\n"
 
 	name := safeFileName(doc.Name) + ".html"
-	fileID, err := s.saveFile(name, "导出", []byte(html))
+	fileID, err := s.replaceExport(name, []byte(html))
 	if err != nil {
 		return err.Error(), true
 	}

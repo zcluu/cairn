@@ -215,6 +215,7 @@ function projectBlock(m, p){
           <a href="${RD.href('/edit?id=' + encodeURIComponent(d.id))}">${U.esc(d.name)}</a>
           <span class="small faint">${d.pages} 页</span>
           <a class="btn is-mini is-ghost" href="${RD.href('/present?id=' + encodeURIComponent(d.id))}" target="_parent">放映</a>
+          <button class="btn is-mini is-ghost" onclick="detachMeeting('deck','${m.id}','${d.id}')">移出</button>
         </div>`).join('')}
       ${notes.map(n => `
         <div class="mrow">
@@ -223,13 +224,15 @@ function projectBlock(m, p){
             <div class="small faint">${U.esc((n.content || '').slice(0, 80))}</div>
           </div>
           <button class="btn is-mini is-ghost" onclick="noteEditor(${n.id})">编辑</button>
+          <button class="btn is-mini is-ghost" onclick="detachMeeting('note','${m.id}','${n.id}')">移出</button>
         </div>`).join('')}
       ${tasks.map(t => `
         <div class="mrow">
           <span>${U.esc(t.title)}</span>
           <span class="badge ${t.status === 'done' ? '' : 'is-green'}">${t.status === 'done' ? '已完成' : '进行中'}</span>
+          <button class="btn is-mini is-ghost" onclick="detachMeeting('task','${m.id}','${t.id}')">移出</button>
         </div>`).join('')}
-      ${files.map(f => `<div class="mrow"><a href="${RD.api.file('/api/files/' + encodeURIComponent(f.id) + '?dl=1')}">${U.esc(f.name)}</a><span class="small faint">${U.esc(f.size)}</span></div>`).join('')}
+      ${files.map(f => `<div class="mrow"><a href="${RD.api.file('/api/files/' + encodeURIComponent(f.id) + '?dl=1')}">${U.esc(f.name)}</a><span class="small faint">${U.esc(f.size)}</span><button class="btn is-mini is-ghost" onclick="detachMeeting('file','${m.id}','${f.id}')">移出</button></div>`).join('')}
       ${!decks.length && !notes.length && !tasks.length && !files.length
         ? '<div class="faint small">这场还没有这个课题的资料</div>' : ''}
 
@@ -273,6 +276,12 @@ function attachMeeting(kind, sessionID, pid){
   RD.api.post('/api/meetings/' + encodeURIComponent(sessionID) + '/attach', {kind, id})
     .then(() => RD.api.reload())
     .then(() => { openMeeting(sessionID); RD.ui.toast('已关联到本场'); })
+    .catch(e => RD.ui.toast(e.message));
+}
+
+function detachMeeting(kind, sessionID, id){
+  RD.api.detachMaterial(sessionID, kind, id)
+    .then(() => { openMeeting(sessionID); RD.ui.toast('已从本场移出'); })
     .catch(e => RD.ui.toast(e.message));
 }
 

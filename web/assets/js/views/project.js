@@ -13,6 +13,8 @@ RD.views.project = function(){
   const p = (D.PROJECTS || []).find(x => x.id === pid);
   if (!p) return `<div class="view-inner"><div class="empty">没有这个课题 · <a href="${RD.href('/projects')}">返回课题列表</a></div></div>`;
 
+  document.title = p.name + ' · Cairn';
+
   const tasks = (D.TASKS || []).filter(t => t.pid === pid);
   const open = tasks.filter(t => t.status !== 'done');
   const done = tasks.filter(t => t.status === 'done');
@@ -50,6 +52,8 @@ RD.views.project = function(){
       <button class="btn" onclick="RD.ui.pickFile('${pid}')">上传资料</button>
       <button class="btn" onclick="noteEditor(0,'','${pid}')">写日志</button>
       <button class="btn is-primary" onclick="RD.ui.openNew('task')">新建任务</button>
+      <button class="btn is-ghost" onclick="projectEdit('${pid}')">编辑课题</button>
+      <button class="btn is-ghost" onclick="projectDelete('${pid}')">删除课题</button>
     </div>
 
     <div class="grid-2-1">
@@ -221,6 +225,50 @@ RD.views.project = function(){
 };
 
 /* 排期：跟随全局就不写库，单独排就存这个课题自己的 */
+function projectEdit(pid){
+  const U = RD.util, D = RD.data;
+  const p = (D.PROJECTS || []).find(x => x.id === pid);
+  if (!p) return;
+  RD.ui.modal(`
+    <div class="modal-head">
+      <div class="panel-title">编辑课题</div>
+      <div class="panel-actions">
+        <button class="btn is-mini is-primary" onclick="projectMetaSave('${pid}')">保存</button>
+        <button class="btn is-mini" onclick="RD.ui.closeModal()">取消</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="field"><div class="field-label">名称</div>
+        <div class="field-ctl"><input class="inp" id="pe-name" value="${U.esc(p.name)}"></div></div>
+      <div class="field"><div class="field-label">阶段</div>
+        <div class="field-ctl"><input class="inp" id="pe-stage" value="${U.esc(p.stage || '')}"></div></div>
+      <div class="field"><div class="field-label">角色</div>
+        <div class="field-ctl"><input class="inp" id="pe-role" value="${U.esc(p.role || '')}"></div></div>
+      <div class="field"><div class="field-label">进度 %</div>
+        <div class="field-ctl"><input class="inp" id="pe-progress" type="number" min="0" max="100" value="${p.progress || 0}"></div></div>
+    </div>`);
+}
+
+function projectMetaSave(pid){
+  const U = RD.util;
+  const name = ((U.$('#pe-name') || {}).value || '').trim();
+  if (!name) return RD.ui.toast('名称不能为空');
+  RD.api.updateProject(pid, {
+    name,
+    stage: (U.$('#pe-stage') || {}).value || '',
+    role: (U.$('#pe-role') || {}).value || '',
+    progress: parseInt((U.$('#pe-progress') || {}).value, 10) || 0
+  }).then(() => { RD.ui.closeModal(); RD.ui.toast('已保存'); })
+    .catch(e => RD.ui.toast(e.message));
+}
+
+function projectDelete(pid){
+  if (!confirm('删除这个课题？课题下还有任务、日志、演示或文件时不能删除。')) return;
+  RD.api.deleteProject(pid)
+    .then(() => { location.href = RD.href('/projects'); })
+    .catch(e => RD.ui.toast(e.message));
+}
+
 function saveProjectSchedule(pid){
   const U = RD.util;
   const follow = U.$('#pj-follow').checked;

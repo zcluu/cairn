@@ -149,6 +149,32 @@ func (s *Server) handlePeriodAttach(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// handlePeriodDetach 把一份材料从组会摘下来，保留课题归属。
+func (s *Server) handlePeriodDetach(w http.ResponseWriter, r *http.Request) {
+	kind := r.URL.Query().Get("kind")
+	id := r.URL.Query().Get("id")
+	if kind == "" || id == "" {
+		writeErr(w, http.StatusBadRequest, "缺少 kind 或 id")
+		return
+	}
+	if err := s.st.DetachFromPeriod(kind, id); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.Broadcast("meetings")
+	s.hub.Broadcast(kind + "s")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteMeeting(w http.ResponseWriter, r *http.Request) {
+	if err := s.st.DeleteMeeting(r.PathValue("id")); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.Broadcast("meetings")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // handlePeriodArchive 把一次组会挂着的材料打成一个 zip。
 func (s *Server) handlePeriodArchive(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")

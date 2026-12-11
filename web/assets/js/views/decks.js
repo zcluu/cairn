@@ -33,6 +33,30 @@ function setDeckTab(tab){
   RD.refresh();
 }
 
+function deckProjectChange(id, pid){
+  if (!pid) return;
+  RD.api.setDeckProject(id, pid)
+    .then(() => RD.ui.toast('已改课题'))
+    .catch(e => RD.ui.toast(e.message));
+}
+
+function deckMetaSave(id){
+  const U = RD.util;
+  const name = ((U.$('#dk-name') || {}).value || '').trim();
+  if (!name) return RD.ui.toast('名称不能为空');
+  const date = (U.$('#dk-date') || {}).value || '';
+  RD.api.updateDeck(id, {name, date})
+    .then(() => RD.ui.toast('已保存'))
+    .catch(e => RD.ui.toast(e.message));
+}
+
+function deckDelete(id){
+  if (!confirm('删除这份演示？页面和版本历史会一起删除。')) return;
+  RD.api.deleteDeck(id)
+    .then(() => { RD.ui.closeModal(); RD.ui.toast('已删除'); })
+    .catch(e => RD.ui.toast(e.message));
+}
+
 /* ---------------------------------------------------------------- 文稿 */
 function deckList(){
   const U = RD.util, D = RD.data;
@@ -157,6 +181,8 @@ function openDeck(id){
 
   const R = RD.data.REMOTE || {};
   const live = R.presenting && R.deck_id === d.id;
+  const projOpts = (RD.data.PROJECTS || []).map(p =>
+    `<option value="${p.id}" ${p.id === d.pid ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('');
 
   RD.ui.modal(`
     <div class="modal-head">
@@ -170,11 +196,21 @@ function openDeck(id){
         <button class="btn is-mini" onclick="openShare('${d.id}')">分享</button>
         <a class="btn is-mini" href="/present?id=${d.id}" target="_parent">放映</a>
         <a class="btn is-mini is-primary" href="/edit?id=${d.id}">打开编辑</a>
+        <button class="btn is-mini is-ghost" onclick="deckDelete('${d.id}')">删除</button>
         <button class="btn is-mini is-ghost" onclick="RD.ui.closeModal()">关闭</button>
       </div>
     </div>
-    <div class="modal-body" data-deck-preview>
-      <div class="small faint">正在读取页面…</div>
+    <div class="modal-body">
+      <div class="field"><div class="field-label">课题</div>
+        <div class="field-ctl"><select class="inp" onchange="deckProjectChange('${d.id}', this.value)">${projOpts}</select></div></div>
+      <div class="field"><div class="field-label">名称</div>
+        <div class="field-ctl"><input class="inp" id="dk-name" value="${U.esc(d.name)}"></div></div>
+      <div class="field"><div class="field-label">日期</div>
+        <div class="field-ctl"><input class="inp" id="dk-date" type="date" value="${U.esc(d.date || '')}"></div></div>
+      <div style="margin:2px 0 14px"><button class="btn is-mini" onclick="deckMetaSave('${d.id}')">保存名称与日期</button></div>
+      <div data-deck-preview>
+        <div class="small faint">正在读取页面…</div>
+      </div>
     </div>`);
 
   RD.api.req('/api/decks/' + id + '/doc').then(doc => {
