@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,18 @@ type shareDoc struct {
 type sharePage struct {
 	Ord  int    `json:"ord"`
 	HTML string `json:"html"`
+}
+
+var reDataNotes = regexp.MustCompile(`(?is)\sdata-notes\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)`)
+
+// 讲稿同时存在 notes 列和 section 的 data-notes 属性里；分享只给放映，
+// 两处都要拿掉，否则源码里仍能读到演讲者备注。
+func stripShareNotes(html string) string {
+	end := strings.Index(html, ">")
+	if end < 0 {
+		return html
+	}
+	return reDataNotes.ReplaceAllString(html[:end], "") + html[end:]
 }
 
 // 六位密钥很轻，试错成本必须自己加上：同一个 deck + IP 十分钟内错 8 次就停。
@@ -172,7 +185,7 @@ func (s *Server) handleShareDoc(w http.ResponseWriter, r *http.Request) {
 		if store.DeckPageHidden(p.HTML) {
 			continue
 		}
-		out.Pages = append(out.Pages, sharePage{Ord: len(out.Pages) + 1, HTML: p.HTML})
+		out.Pages = append(out.Pages, sharePage{Ord: len(out.Pages) + 1, HTML: stripShareNotes(p.HTML)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

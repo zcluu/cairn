@@ -88,11 +88,9 @@
     els.input.disabled = !!locked;
     els.submit.disabled = !!locked;
     els.submit.textContent = "打开";
-    els.title.textContent = locked ? "无法打开分享" : "输入分享密钥";
-    els.sub.textContent = locked
-      ? "请联系分享者重新生成链接"
-      : "这份演示需要 6 位密钥才能打开";
-    els.err.textContent = msg || "";
+    els.title.textContent = locked ? (msg || "无法打开") : "输入分享密钥";
+    els.sub.textContent = locked ? "" : "6 位数字";
+    els.err.textContent = locked ? "" : (msg || "");
     if (!locked) {
       els.input.focus();
       els.input.select();
@@ -112,7 +110,7 @@
     }).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (data) {
         if (res.ok && data) return data;
-        var err = new Error((data && data.error) || "加载失败（" + res.status + "）");
+        var err = new Error((data && data.error) || "加载失败");
         err.status = res.status;
         throw err;
       });
@@ -134,14 +132,14 @@
       }
       if (err.status === 404) {
         clearKey();
-        return showGate("分享不存在或已关闭", true);
+        return showGate("分享已结束", true);
       }
       if (err.status === 429) {
-        return showGate("尝试次数过多，请稍后再试", true);
+        return showGate("请稍后再试", true);
       }
       if (err.status === 401) {
         clearKey();
-        return showGate(key ? "密钥不对，请重新输入" : "请输入分享密钥", false);
+        return showGate(key ? "密钥错误" : "请输入分享密钥", false);
       }
       showGate(err.message || "加载失败", false);
     });
@@ -161,7 +159,7 @@
       els.gate.hidden = true;
       els.viewer.hidden = false;
       els.empty.hidden = false;
-      els.empty.textContent = "这份演示还没有可放映的页";
+      els.empty.textContent = "暂无放映页";
       return;
     }
 
@@ -294,7 +292,7 @@
     var v = (els.input.value || "").replace(/\D/g, "").slice(0, 6);
     els.input.value = v;
     if (v.length !== 6) {
-      gateError("请输入 6 位数字密钥");
+      gateError("请输入 6 位数字");
       return;
     }
     load(v);
@@ -394,7 +392,7 @@
   /* ------------------------------------------------------------ 启动 */
 
   if (!deckID) {
-    showGate("分享链接不完整", true);
+    showGate("链接不完整", true);
     return;
   }
 

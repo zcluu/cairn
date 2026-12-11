@@ -254,25 +254,19 @@ function renderShare(info){
 
   if (!info.active){
     box.innerHTML = `
-      <div class="callout" style="margin-bottom:14px">
-        开启后，拿到链接和六位密钥的人就能直接看这份演示的放映。
-        分享页没有遥控、没有讲稿，也不会改动你正在放映的进度。
-      </div>
       <div class="field">
         <div class="field-label">有效期</div>
         <div class="field-ctl">
           <select class="inp" data-share-ttl style="max-width:150px">${shareTTLOptions('86400')}</select>
           <button class="btn is-primary" onclick="createShareLink()">生成分享链接</button>
         </div>
-      </div>
-      <p class="small faint" style="margin:12px 0 0">密钥是六位数字，可以随时重新生成；有效期到了链接自动失效。</p>`;
+      </div>`;
     return;
   }
 
   const link = shareURL(info);
   const expired = !!info.expired;
   box.innerHTML = `
-    ${expired ? '<div class="callout" style="margin-bottom:14px">这条分享已经过期，下面的链接打不开；重新生成会换一个新密钥。</div>' : ''}
     <div class="share-key-row">
       <div>
         <div class="share-key" data-share-key>${U.esc(info.key)}</div>
@@ -306,9 +300,7 @@ function renderShare(info){
         <button class="btn" onclick="createShareLink()">生成新密钥</button>
         <button class="btn is-danger" onclick="stopShare()">停止分享</button>
       </div>
-    </div>
-
-    <p class="small faint" style="margin:12px 0 0">重新生成或停止分享后，旧链接会立即失效。</p>`;
+    </div>`;
 }
 
 function shareTTLOptions(selected){

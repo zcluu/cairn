@@ -20,7 +20,7 @@ func newShareTestServer(t *testing.T) (*Server, string) {
 		t.Fatal(err)
 	}
 	if _, err := st.DB.Exec(`INSERT INTO deck_pages(deck_id,ord,html,notes) VALUES
-		('d_share',1,'<section class="slide"><h1>公开页</h1></section>','只给演讲者'),
+		('d_share',1,'<section class="slide" data-notes="秘密讲稿"><h1>公开页</h1></section>','只给演讲者'),
 		('d_share',2,'<section class="slide" data-hidden="1"><h1>隐藏页</h1></section>','')`); err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +113,9 @@ func TestDeckShareLifecycle(t *testing.T) {
 	}
 	if strings.Contains(raw, "只给演讲者") {
 		t.Fatal("speaker notes leaked into share")
+	}
+	if strings.Contains(raw, "秘密讲稿") {
+		t.Fatal("data-notes attribute leaked into share")
 	}
 	pages, _ := doc["pages"].([]any)
 	if len(pages) != 1 {
